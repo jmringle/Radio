@@ -22,6 +22,10 @@ It also saves an SWR plot (log scale 1 to 10, with the 2:1 and 3:1 lines, the st
 
 **Inches from the percent** (2026-11-19). The percent is of the antenna's length as it is now. Given the length (`--antenna-length` or the app's Antenna length, up to 200 m), Dipstick uses it. Otherwise it estimates a half-wave wire at the best-match frequency with the usual rule of thumb, 468 / MHz feet, and says so. That fits a dipole or an end-fed on its main band; for a quarter-wave vertical the estimate is about twice too much, and for an end-fed on a harmonic band about half, so give the length for those.
 
+**Antenna type** (2026-12-06, `docs/plans/antenna-type.md`). With `--antenna` (or the app's Antenna type) the trim fits the antenna: a dipole at both ends, an end-fed half-wave at its far end and only on its main band (on a higher band trimming moves every band, so no amount is given), a quarter-wave vertical at its top (234 / MHz feet), and a fixed antenna not at all. It also lists where the antenna should be resonant by rule of thumb: the fundamental from its length, or an end-fed's main band, and its multiples up to 30 MHz (every one for an end-fed, odd ones for a dipole or vertical), each with its amateur band. That's a prediction, not a measurement.
+
+**Gentle slope** (2026-12-06). When the lowest SWR is at a band edge but the highest is under 1.25 times the lowest, there's no dip in the band to measure from, so no trim amount is given (the EFHW on 10 m read 2.22 to 1.93 and was told to lengthen it 2.9%).
+
 **"No clear dip."** If SWR stays above 2 everywhere and the highest SWR is less than 1.25 times the lowest, there's no dip to move, so Dipstick gives no trim advice. Usually the antenna is resonant well outside the band, or something is missing or wrong: the counterpoise or ground it needs, a bad connector, or a lossy cable. A dipole even 10% off frequency rises far more than that across a band.
 
 **Nothing connected.** SWR over 10 everywhere reads as "SWR is infinite everywhere: all of the signal comes back", with no advice.

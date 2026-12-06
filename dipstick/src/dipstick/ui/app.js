@@ -25,6 +25,9 @@ function ready() {
       select.append(option);
     }
     select.value = "";  // or type a target: Python works out its band
+    const main = $("main-band");  // an end-fed's band, the one it was cut for
+    main.append(...[...select.options].map((option) => option.cloneNode(true)));
+    main.options[0].textContent = "Choose";
     $("cal-band").append(...[...select.options].map((option) => option.cloneNode(true)));
     const wide = document.createElement("option");
     wide.value = WIDE;
@@ -118,11 +121,15 @@ async function ask(call) {
   }
 }
 
+const endFed = () => $("antenna-type").value === "efhw";
+// Main band goes only with an end-fed: Python refuses it with any other type.
 const sweepOnce = () => ask(() => window.pywebview.api.sweep($("band").value, $("target").value, POINTS,
-                                                             $("antenna-length").value));
+                                                             $("antenna-length").value, $("antenna-type").value,
+                                                             endFed() ? $("main-band").value : ""));
+$("antenna-type").addEventListener("change", () => { $("main-band-field").hidden = !endFed(); });
 
 function lock(locked) {
-  for (const id of ["band", "target", "antenna-length", "sweep"]) $(id).disabled = locked;
+  for (const id of ["band", "target", "antenna-length", "antenna-type", "main-band", "sweep"]) $(id).disabled = locked;
 }
 
 // One NanoVNA: while anything sweeps, the other tab can't be opened. Partway through a calibration

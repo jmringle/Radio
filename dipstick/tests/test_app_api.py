@@ -1225,3 +1225,26 @@ def test_on_windows_a_port_whose_name_cant_be_read_is_not_remembered(monkeypatch
     answer = api.use_port("COM5")
     assert answer["ok"] is False and "name" in answer["error"]
     assert api.serial_ports()["remembered"] == []
+
+
+# --- antenna type (docs/plans/antenna-type.md, 2026-12-06) ------------------------------------------
+
+def test_a_sweep_takes_the_antenna_type_and_main_band():
+    answer = Api(connect=lambda port: good_40m()).sweep("40m", "7.074", 101, "", "efhw", "40m")
+    assert answer["ok"] is True and "all added at the far end" in answer["report"]
+
+
+def test_not_set_is_sent_as_empty_text():
+    answer = Api(connect=lambda port: good_40m()).sweep("40m", "", 101, "", "", "")
+    assert answer["ok"] is True
+
+
+@pytest.mark.parametrize("kind, main_band, words", [
+    ("yagi", "", "Antenna type must be one of"), (["efhw"], "", "Antenna type must be one of"),
+    ("efhw", "", "(Main band)"), ("dipole", "40m", "Main band is only for"), ("efhw", {"a": 1}, "Main band must be one of"),
+    ("efhw", "40m\rclearconfig", "Main band must be one of"),
+])
+def test_a_bad_antenna_type_is_explained_in_the_apps_words_and_never_connects(kind, main_band, words):
+    opened = []
+    answer = Api(connect=lambda port: opened.append(port)).sweep("40m", "", 101, "", kind, main_band)
+    assert answer["ok"] is False and words in answer["error"] and opened == []

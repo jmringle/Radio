@@ -20,6 +20,7 @@ PAGE = (Path(__file__).parents[1] / "src" / "dipstick" / "ui" / "index.html").as
 FAKE_API = """
 window.__calls = [];
 window.__lengths = [];
+window.__antennas = [];
 window.__answer = {ok: true, band: "40m", report: "40m: 7.000-7.300 MHz, 101 points\\n\\nBest match: SWR 1.20 at 7.150 MHz (excellent)\\n",
                    detail: "What the NanoVNA measured: 101 frequencies\\n  At each one it sent a tiny test signal\\n",
                    swr_svg: '<svg xmlns="http://www.w3.org/2000/svg" class="test-swr" viewBox="0 0 10 10"><polyline class="swr" points="0,0 10,10"/></svg>',
@@ -63,9 +64,10 @@ setTimeout(() => {
     serial_ports: async () => { window.__portCalls++; if (window.__portsFail) throw new Error("port list failed"); return window.__ports; },
     use_port: async (device) => { window.__used.push(device); return window.__portAnswer; },
     forget_ports: async () => { window.__forgot++; return window.__portAnswer; },
-    sweep: (band, target, points, length) => {
+    sweep: (band, target, points, length, kind, mainBand) => {
       window.__calls.push([band, target, points]);
       window.__lengths.push(length);
+      window.__antennas.push([kind, mainBand]);
       if (!window.__hold) return Promise.resolve(window.__answer);
       return new Promise(resolve => { window.__release = () => resolve(window.__answer); });
     },
@@ -1387,3 +1389,46 @@ def test_the_antenna_length_is_locked_while_live_runs(app: Page):
     app.get_by_role("button", name="Stop").click()
     expect(app.get_by_label(LENGTH)).to_be_enabled()
     assert set(app.evaluate("window.__lengths")) == {"20 m"}
+
+
+# --- antenna type (docs/plans/antenna-type.md, 2026-12-06) ------------------------------------------
+
+TYPE, MAIN = "Antenna type", "Main band"
+
+
+def test_antenna_type_starts_not_set_and_main_band_hidden(app: Page):
+    expect(app.get_by_label(TYPE)).to_have_value("")
+    expect(app.get_by_label(MAIN)).to_be_hidden()
+    app.get_by_role("button", name="Sweep").click()
+    expect(app.locator("#report")).not_to_be_empty()
+    assert app.evaluate("window.__antennas") == [["", ""]]
+
+
+def test_main_band_shows_only_for_an_end_fed_and_both_are_sent(app: Page):
+    app.get_by_label(TYPE).select_option("efhw")
+    expect(app.get_by_label(MAIN)).to_be_visible()
+    app.get_by_label(MAIN).select_option("40m")
+    app.get_by_role("button", name="Sweep").click()
+    expect(app.locator("#report")).not_to_be_empty()
+    assert app.evaluate("window.__antennas") == [["efhw", "40m"]]
+
+
+def test_main_band_is_not_sent_once_the_type_changes_away(app: Page):
+    app.get_by_label(TYPE).select_option("efhw")
+    app.get_by_label(MAIN).select_option("40m")
+    app.get_by_label(TYPE).select_option("dipole")
+    expect(app.get_by_label(MAIN)).to_be_hidden()
+    app.get_by_role("button", name="Sweep").click()
+    expect(app.locator("#report")).not_to_be_empty()
+    assert app.evaluate("window.__antennas") == [["dipole", ""]]
+
+
+def test_the_antenna_type_is_locked_while_live_runs(app: Page):
+    app.get_by_label(TYPE).select_option("efhw")
+    app.get_by_role("button", name="Live").click()
+    expect(app.get_by_label(TYPE)).to_be_disabled()
+    expect(app.get_by_label(MAIN)).to_be_disabled()
+    app.wait_for_function("window.__calls.length >= 2")
+    app.get_by_role("button", name="Stop").click()
+    expect(app.get_by_label(TYPE)).to_be_enabled()
+    expect(app.get_by_label(MAIN)).to_be_enabled()

@@ -54,7 +54,7 @@ Plug in the NanoVNA. The header says **NanoVNA connected** when Dipstick has fou
 
 | Tab | What it does |
 |---|---|
-| **Antenna** | Choose a band (or type a target frequency, such as `146.52`) and press **Sweep**. Fill in **Antenna length** if you know it, so the trim in inches is from your antenna rather than an estimate. You get a short report of what to do (trim, tuner need, the 2:1 and 3:1 ranges), an SWR plot with those ranges shaded, and a Smith chart. The explanations are under **More detail**, which stays open if you leave it open. **Live (repeat)** sweeps again and again while you trim. |
+| **Antenna** | Choose a band (or type a target frequency, such as `146.52`) and press **Sweep**. Fill in **Antenna length** if you know it, so the trim in inches is from your antenna rather than an estimate. Set **Antenna type** (dipole, end-fed half-wave with its main band, quarter-wave vertical, or fixed) for advice that fits it and an estimate of where it should be resonant. You get a short report of what to do (trim, tuner need, the 2:1 and 3:1 ranges), an SWR plot with those ranges shaded, and a Smith chart. The explanations are under **More detail**, which stays open if you leave it open. **Live (repeat)** sweeps again and again while you trim. |
 | **Cable** | Remove the antenna, leave the cable's far end open or shorted, tick **No antenna connected**, and give the velocity factor (to get the length) or the length (to get the velocity factor). |
 | **Balun** | Test a transformer with a resistor of 50 × its ratio on the output, a choke's impedance, or through loss. The tab shows the wiring for each test. |
 | **Calibrate** | Walks you through open, short and load (and optionally isolation and thru for two-port tests) for the band you'll measure, using the kit that came with the NanoVNA. |
@@ -71,6 +71,7 @@ The same measurements without the window. To install it, see [Run from source](d
 dipstick 40m                                   # sweep 40 m; trim advice for the middle of the band
 dipstick 40m --target 7.074                    # trim advice for the FT8 frequency
 dipstick 20m --antenna-length 16ft             # trim in inches from your antenna's real length
+dipstick 10m --antenna efhw --main-band 40m    # an end-fed cut for 40 m, on 10 m
 dipstick 915                                   # a frequency: sweeps its band (33 cm)
 dipstick cable --no-antenna --vf 0.66          # cable length from the velocity factor
 dipstick cable --no-antenna --length 50ft      # velocity factor from a known length

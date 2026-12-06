@@ -186,3 +186,29 @@ def test_a_bad_antenna_length_is_refused_before_connecting(capsys, length, words
     code, _, err, opened = run(capsys, ["40m", "--antenna-length", length], nano=None)
     assert code == 2 and "--antenna-length" in err and words in err
     assert opened == []
+
+
+# --- antenna type (docs/plans/antenna-type.md, 2026-12-06) ------------------------------------------
+
+def test_antenna_type_changes_the_trim_words(capsys):
+    command = b"scan 7000000 7300000 101 3"
+    nano = fake_nano(command, reply_for(command, antenna(7_051_000, 60_000)))
+    code, out, _, _ = run(capsys, ["40m", "--target", "7.150", "--antenna", "efhw", "--main-band", "40m", "--antenna-length", "66ft"], nano)
+    assert code == 0 and "all off the far end" in out and "Where it should be resonant" in out
+
+
+@pytest.mark.parametrize("argv, words", [
+    (["40m", "--antenna", "efhw"], "needs its main band, the band it was cut for (--main-band)"),
+    (["40m", "--main-band", "40m"], "--main-band is only for an end-fed half-wave"),
+    (["40m", "--antenna", "fixed", "--antenna-length", "1m"], "leave --antenna-length empty"),
+])
+def test_a_bad_antenna_type_is_refused_before_connecting(capsys, argv, words):
+    code, _, err, opened = run(capsys, argv, nano=None)
+    assert code == 2 and words in err and opened == []
+
+
+@pytest.mark.parametrize("argv", [["40m", "--antenna", "yagi"], ["40m", "--antenna", "efhw", "--main-band", "41m"]])
+def test_an_unknown_type_or_band_is_an_argparse_error(capsys, argv):
+    with pytest.raises(SystemExit) as stop:
+        main(argv, connect=lambda port: pytest.fail("connected"))
+    assert stop.value.code == 2

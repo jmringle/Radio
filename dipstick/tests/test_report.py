@@ -348,3 +348,33 @@ def test_a_shown_three_is_within_built_in_tuners():
                                        (8.006, "beyond most tuners: check the antenna, coax and connectors")])
 def test_tuner_need_compares_swr_as_shown(swr, need):
     assert tuner_need(swr, "40m") == need
+
+
+# --- a gentle slope to an edge (2026-12-06): no dip in the band, so no trim amount -------------------
+# The user's EFHW on 10 m: SWR 2.22 -> 2.07 -> 1.93, best at the high edge. "Lengthen at least 2.9%"
+# came from the edge alone; a slope that gentle doesn't say where the dip is, or that there is one.
+
+def test_a_gentle_slope_to_an_edge_gives_no_trim_amount():
+    tune, _ = parts(7_600_000, half_width=1_200_000)  # 1.42 at 7.000, 1.19 at 7.300: 1.19x
+    assert "SWR slopes gently from 1.42 to 1.19 with no dip in the band" in tune
+    assert "Lengthen" not in tune and "Shorten" not in tune and " in /" not in tune
+    assert "trim only for its lowest band" in tune
+
+
+def test_a_gentle_slope_says_which_way_the_best_match_lies():
+    assert "The best match is probably above the band" in parts(7_600_000, half_width=1_200_000)[0]
+    assert "The best match is probably below the band" in parts(6_700_000, half_width=1_200_000)[0]
+
+
+def test_a_steeper_slope_to_an_edge_still_gets_the_at_least_trim():
+    tune, _ = parts(7_400_000, half_width=200_000)  # rises far more than 1.25x across the band
+    assert "Lengthen the antenna at least" in tune and "slopes gently" not in tune
+
+
+def test_gentle_needs_the_best_at_an_edge():
+    assert "slopes gently" not in parts(7_150_000, half_width=5_000_000)[0]  # flat and low mid-band
+
+
+def test_a_high_gentle_slope_is_still_called_flat():
+    tune, _ = parts(6_000_000, half_width=5_000_000, r=250)
+    assert "No clear dip" in tune and "slopes gently" not in tune

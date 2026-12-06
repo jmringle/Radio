@@ -1,6 +1,7 @@
 """A band report in plain words: every number comes with what it means."""
 
 from dipstick.analysis import TWO_TO_ONE, Summary, shown
+from dipstick.antenna import QUARTER_WAVE_FEET_MHZ, Antenna, resonances
 from dipstick.bands import BANDS
 from dipstick.balun import (DEEPEST_DB, GOOD_OHMS, MATCHED, PLENTY_OHMS, POINTS, SHALLOWEST_DB, START_HZ, STOP_HZ,
                             WEAK_OHMS, ChokeResult, LossResult, TransformerResult)
@@ -17,12 +18,13 @@ def report(s: Summary, band: str, calibrated: bool = False, length_m: float | No
 
 
 def report_parts(s: Summary, band: str, calibrated: bool = False, length_m: float | None = None,
-                 length_name: str = "--antenna-length") -> tuple[str, str]:
+                 length_name: str = "--antenna-length", antenna: Antenna = Antenna()) -> tuple[str, str]:
     """(Tune, More detail). Tune is only what you act on: the result, what to do, what a tuner can
     reach. More detail is everything else, so nothing is lost (display review 2026-11-19).
     `calibrated`: calibrated in this app session, so the reminder to calibrate is left out.
     `length_m`: the antenna's length if given, for the trim in inches (otherwise estimated);
     `length_name`: where to give it (the command's option or the app's field).
+    `antenna`: its type, if given (antenna.py); not set means the report as it always was.
     Lines that explain start with two spaces (the app shows them dimmer)."""
     if s.nothing_connected:
         worst = ("SWR is infinite everywhere: all of the signal comes back." if s.best.swr == float("inf")
@@ -31,7 +33,11 @@ def report_parts(s: Summary, band: str, calibrated: bool = False, length_m: floa
                 "  That looks like nothing connected (an open or a short), or a broken cable or connector."]
         return _text(tune), _text(_measured(s))
 
-    trim, trim_why = _trim(s, length_m, length_name)
+    trim, trim_why = _trim(s, length_m, length_name, antenna, band)
+    where = _where(antenna, length_m, length_name, band)
+    not_here = s.flat or s.gentle or s.best_at_edge is not None  # no usable dip in this band
+    if not_here:
+        trim += where
     at = s.at_target
     tune = [f"{band}: best match SWR {_swr(s.best.swr)} at {_mhz(s.best.hz)} MHz ({_rating(s.best.swr, band)})",
             *trim, f"At {_mhz(at.hz)} MHz now: SWR {_swr(at.swr)}, {tuner_need(at.swr, band)}.", *_bandwidths(s, band)]
@@ -50,6 +56,8 @@ def report_parts(s: Summary, band: str, calibrated: bool = False, length_m: floa
         detail += ["About calibration:",
                    "  The NanoVNA corrects every reading with its calibration. If that was made over a different",
                    "  range, or you added a cable or adapter since, the numbers can be off.", ""]
+    if where and not not_here:
+        detail += [*where, ""]
     detail += _reactance(s)
     return _text(tune), _text(detail)
 
@@ -145,19 +153,34 @@ HALF_WAVE_FEET_MHZ = 468  # a half-wave wire is about 468 / MHz feet long: the u
 INCH = 0.0254
 
 
-def _how_much(s: Summary, length_m: float | None, length_name: str, bound: str) -> tuple[str, str]:
+def _how_much(s: Summary, length_m: float | None, length_name: str, bound: str,
+              antenna: Antenna = Antenna()) -> tuple[str, str]:
     """The trim in inches and cm, and where the length came from. `bound`: "about" or "at least".
     The percent is of the antenna as it is now, so the estimate is at the best match's frequency."""
+    mhz = s.best.hz / 1e6
     if length_m is None:
-        feet = HALF_WAVE_FEET_MHZ / (s.best.hz / 1e6)
-        length, source = feet * FOOT, (
-            f"  Inches assume a half-wave wire, a dipole or an end-fed on its main band (about {feet:.1f} ft at "
-            f"{_mhz(s.best.hz)} MHz, from the 468 / MHz rule of thumb); for any other antenna, give its length "
-            f"({length_name}).")
+        if antenna.kind is None:
+            feet = HALF_WAVE_FEET_MHZ / mhz
+            source = (f"  Inches assume a half-wave wire, a dipole or an end-fed on its main band (about {feet:.1f} ft at "
+                      f"{_mhz(s.best.hz)} MHz, from the 468 / MHz rule of thumb); for any other antenna, give its length "
+                      f"({length_name}).")
+        else:
+            feet, rule, what = ((QUARTER_WAVE_FEET_MHZ / mhz, 234, "a quarter-wave vertical") if antenna.kind == "vertical"
+                                else (HALF_WAVE_FEET_MHZ / mhz, 468, "a half-wave dipole" if antenna.kind == "dipole"
+                                      else "an end-fed half-wave"))
+            source = (f"  Inches assume {what} (about {feet:.1f} ft at {_mhz(s.best.hz)} MHz, from the {rule} / MHz "
+                      f"rule of thumb); for a different length, give it ({length_name}).")
+        length = feet * FOOT
     else:
         length, source = length_m, f"  From the antenna length you gave: {length_m / FOOT:.1f} ft ({length_m:.2f} m)."
     whole = length * abs(s.trim_percent) / 100
-    ends = "off each end" if s.trim_percent < 0 else "on each end"
+    off = s.trim_percent < 0
+    if antenna.kind == "dipole":
+        return f"{bound} {_inch_cm(whole)}: {_inch_cm(whole / 2)} {'off' if off else 'on'} each end", source
+    if antenna.kind in ("efhw", "vertical"):
+        place = "the far end" if antenna.kind == "efhw" else "the top"
+        return f"{bound} {_inch_cm(whole)}, all {'off' if off else 'added at'} {place}", source
+    ends = "off each end" if off else "on each end"
     return f"{bound} {_inch_cm(whole)}; on a dipole, {_inch_cm(whole / 2)} {ends}", source
 
 
@@ -166,24 +189,42 @@ def _inch_cm(meters: float) -> str:
     return f"{inches:.{1 if inches < 10 else 0}f} in / {cm:.{1 if cm < 10 else 0}f} cm"
 
 
-def _trim(s: Summary, length_m: float | None = None, length_name: str = "--antenna-length") -> tuple[list[str], list[str]]:
+def _trim(s: Summary, length_m: float | None = None, length_name: str = "--antenna-length",
+          antenna: Antenna = Antenna(), band: str = "") -> tuple[list[str], list[str]]:
     """(What to do, for Tune; how trimming works, for More detail)."""
     target = _mhz(s.target_hz)
+    role = antenna.role(band)
+    if role == "below":
+        return [f"{band} is below its main band ({antenna.main_band}): an end-fed half-wave isn't expected to match",
+                "  below the band it was cut for."], []
+    harmonic = [f"{band} is a higher band for an end-fed cut for {antenna.main_band}: trim it only on "
+                f"{antenna.main_band}, since trimming moves every band."] if role == "higher" else []
     if s.flat:  # what to check is the thing to do, so it stays in Tune
         return [f"No clear dip: SWR stays between {_swr(s.best.swr)} and {_swr(s.worst.swr)} across the band, so there's",
                 "  no best match to move, and trimming won't fix it. The antenna is probably resonant well outside",
                 "  this band (made for another band, or a multiband antenna that needs a tuner here), or something",
                 "  is missing or wrong: a counterpoise or ground an antenna needs, a bad connector, or a lossy cable.",
-                *_checklist()], []
+                *harmonic, *_checklist()], []
+    if antenna.kind == "fixed":
+        return _fixed(s, target), []
     explain = ["  This assumes an antenna you can trim (a wire dipole or end-fed, or an adjustable whip): its",
                "  best-match frequency moves the opposite way to its length, so longer goes lower. Trim a little at",
                "  a time and measure again; the percent is of the whole antenna's length.",
                "  A fixed antenna (a rubber duck or a bought whip) can't be trimmed: a best match away from your",
                "  target means it was made for somewhat different frequencies."]
+    if s.gentle:
+        where = "below" if s.best_at_edge == "low" else "above"
+        why = harmonic or ["  On a multiband antenna (an end-fed half-wave, or a trap or fan dipole) used away from its lowest",
+                           "  band, that's normal: trim only for its lowest band, since trimming moves every band."]
+        return [f"SWR slopes gently from {_swr(s.low.swr)} to {_swr(s.high.swr)} with no dip in the band, so dipstick",
+                f"  can't tell how far away the best match is: no trim amount. The best match is probably {where} the band.",
+                *why], []
+    if harmonic:
+        return [*harmonic, *_shallow(s)], []
     if s.best_at_edge:
         where, fix = ("below", "too long") if s.best_at_edge == "low" else ("above", "too short")
         verb = "Shorten" if s.best_at_edge == "low" else "Lengthen"
-        amount, source = _how_much(s, length_m, length_name, "at least")
+        amount, source = _how_much(s, length_m, length_name, "at least", antenna)
         return [f"The best match is at the {s.best_at_edge} edge, so the real best is {where} the band: the antenna is {fix}.",
                 f"{verb} the antenna at least {abs(s.trim_percent):.1f}% ({amount}) to move the best match to {target} MHz, "
                 "then measure again.", source], \
@@ -192,9 +233,39 @@ def _trim(s: Summary, length_m: float | None = None, length_name: str = "--anten
     if abs(s.trim_percent) < NO_TRIM_PERCENT:
         return [f"No trim needed: the best match is within {NO_TRIM_PERCENT}% of {target} MHz.", *_shallow(s)], []
     verb = "Lengthen" if s.trim_percent > 0 else "Shorten"
-    amount, source = _how_much(s, length_m, length_name, "about")
+    amount, source = _how_much(s, length_m, length_name, "about", antenna)
     return [f"{verb} the antenna about {abs(s.trim_percent):.1f}% ({amount}) to move the best match to {target} MHz.",
             source, *_shallow(s)], explain
+
+
+def _fixed(s: Summary, target: str) -> list[str]:
+    """A fixed antenna (a rubber duck, a bought whip): nothing to trim, only where it matches."""
+    if s.best_at_edge:
+        where = "below" if s.best_at_edge == "low" else "above"
+        return [f"A fixed antenna can't be trimmed: its best match is {where} the band, so it was made for other "
+                "frequencies.", *_shallow(s)]
+    if abs(s.trim_percent) < NO_TRIM_PERCENT:
+        return [f"No trim needed: the best match is within {NO_TRIM_PERCENT}% of {target} MHz.", *_shallow(s)]
+    return [f"A fixed antenna can't be trimmed: its best match is at {_mhz(s.best.hz)} MHz, so it was made for "
+            "somewhat other frequencies.", *_shallow(s)]
+
+
+def _where(antenna: Antenna, length_m: float | None, length_name: str, band: str) -> list[str]:
+    """Where it should be resonant, by rule of thumb (docs/plans/antenna-type.md). An end-fed with no
+    length is estimated from its main band, so on that band the estimate would only repeat itself."""
+    if length_m is None and antenna.role(band) == "main":
+        return []
+    found = resonances(antenna, length_m)
+    if not found:
+        if antenna.kind in ("dipole", "vertical"):
+            return [f"  To see where it should be resonant, give its length to estimate where it's resonant ({length_name})."]
+        return []
+    spots = ", ".join(f"{_mhz(hz)} MHz ({band or 'between bands'})" for hz, band in found)
+    source = ("  From its type and the length you gave." if length_m is not None else
+              f"  Assuming it's resonant in the middle of {antenna.main_band}, the band it was cut for.")
+    return [f"Where it should be resonant (rule of thumb): {spots}.", source,
+            "  Height, wire, ground and nearby objects move it, and real wires don't land exactly on the",
+            "  multiples: sweep those bands to measure it."]
 
 
 def _shallow(s: Summary) -> list[str]:

@@ -11,6 +11,7 @@ from decimal import Decimal
 
 from dipstick.analysis import Summary, summarize
 from dipstick import balun
+from dipstick.antenna import check as check_antenna
 from dipstick.bands import band_containing, band_range
 from dipstick.cable import MAX_LENGTH_M, CableResult, analyze, sweep_for
 from dipstick.plots import smith_svg, swr_svg
@@ -27,7 +28,8 @@ _OHMS = re.compile(r"([0-9]*\.?[0-9]+) ?(k)? ?(ohms?)?", re.IGNORECASE)  # 2450,
 # What each setting is called where the person typed it, so an error names the right thing:
 # the command's options, or the app's fields.
 COMMAND_NAMES = {"no_antenna": "run again with --no-antenna", "vf": "--vf", "length": "--length", "max_length": "--max-length",
-                 "ratio": "--ratio", "resistor": "--resistor", "antenna_length": "--antenna-length"}
+                 "ratio": "--ratio", "resistor": "--resistor", "antenna_length": "--antenna-length",
+                 "antenna": "--antenna", "main_band": "--main-band"}
 MAX_ANTENNA_M = 200  # a full-wave 160 m loop is about 165 m; anything longer is a typo
 
 
@@ -65,20 +67,23 @@ def check_band(band: str, target: str | None, points: int) -> tuple[int, int, in
 
 def measure_band(band: str, target: str | None, points: int, connect, port: str | None = None,
                  calibrated: bool = False, antenna_length: str | None = None,
-                 names: dict[str, str] = COMMAND_NAMES) -> BandMeasurement:
+                 names: dict[str, str] = COMMAND_NAMES, antenna_type=None, main_band=None) -> BandMeasurement:
     """`calibrated`: the app calibrated in this session, so the report leaves out its reminder.
-    `antenna_length`: the antenna's length as typed (optional), for the trim in inches."""
+    `antenna_length`: the antenna's length as typed (optional), for the trim in inches.
+    `antenna_type`, `main_band`: what kind of antenna it is (optional; see antenna.py)."""
     start, stop, target_hz = check_band(band, target, points)
     name = names["antenna_length"]
     length_m = _given(antenna_length, name)
     length_m = None if length_m is None else _length(length_m, name, MAX_ANTENNA_M)
+    antenna = check_antenna(antenna_type, main_band, length_m, names)
     nano = connect(port)
     try:
         readings = scan(nano, start, stop, points)
     finally:
         nano.close()
     summary = summarize(readings, target_hz=target_hz)
-    tune, detail = report_parts(summary, band, calibrated=calibrated, length_m=length_m, length_name=name)
+    tune, detail = report_parts(summary, band, calibrated=calibrated, length_m=length_m, length_name=name,
+                                antenna=antenna)
     return BandMeasurement(band, readings, target_hz, summary, tune + "\n" + detail, tune, detail,
                            swr_svg(readings, band, target_hz=target_hz), smith_svg(readings))
 

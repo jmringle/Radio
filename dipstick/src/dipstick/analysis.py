@@ -46,6 +46,9 @@ class Summary:
     three_to_one: tuple[float, float] | None  # as two_to_one, for SWR <= 3 (most built-in tuners)
     three_to_one_reaches_low: bool
     three_to_one_reaches_high: bool
+    # Best at an edge, but the highest SWR is under FLAT_RATIO times the lowest (and it isn't flat): a
+    # gentle slope with no dip in the band, so how far away the best match is can't be told.
+    gentle: bool
 
 
 def summarize(readings: list[Reading], target_hz: int) -> Summary:
@@ -64,10 +67,12 @@ def summarize(readings: list[Reading], target_hz: int) -> Summary:
     three, three_low, three_high = (None, False, False) if nothing else _around(readings, best, THREE_TO_ONE)
     trim = None if nothing else (best.hz / target_hz - 1) * 100
     worst = max(readings, key=lambda r: r.swr)
-    flat = not nothing and shown(best.swr) > TWO_TO_ONE and worst.swr < best.swr * FLAT_RATIO
+    little_change = worst.swr < best.swr * FLAT_RATIO
+    flat = not nothing and shown(best.swr) > TWO_TO_ONE and little_change
+    gentle = not nothing and not flat and edge is not None and little_change
     return Summary(low, middle, high, best, edge, two_to_one, reaches_low, reaches_high,
                    _zero_reactance(readings), target_hz, trim, nothing, worst, flat, len(readings),
-                   min(readings, key=lambda r: abs(r.hz - target_hz)), three, three_low, three_high)
+                   min(readings, key=lambda r: abs(r.hz - target_hz)), three, three_low, three_high, gentle)
 
 
 def spans(readings: list[Reading], limit: float) -> list[tuple[float, float]]:
