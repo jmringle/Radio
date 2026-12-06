@@ -1604,3 +1604,17 @@ def test_a_failed_save_of_check_yourself_open_says_so(page: Page):
     app.get_by_role("button", name="Sweep").click()
     app.get_by_text("Check yourself", exact=True).click()
     expect(app.get_by_role("alert")).to_contain_text("Couldn't save whether Check yourself is open")
+
+
+# --- distance-to-fault: the cable check's echo plot (2026-12-06) ------------------------------------
+
+def test_a_cable_check_shows_the_echo_plot_and_switching_tabs_clears_it(app: Page):
+    app.evaluate("""window.__cableAnswer = Object.assign({}, window.__cableAnswer,
+        {swr_svg: '<svg xmlns="http://www.w3.org/2000/svg" class="test-echoes" viewBox="0 0 10 10"></svg>'})""")
+    cable_tab(app)
+    app.get_by_label("Velocity factor").fill("0.66")
+    app.locator("#cable-panel").get_by_label("No antenna connected").check()
+    app.get_by_role("button", name="Check cable").click()
+    expect(app.locator("#swr svg.test-echoes")).to_have_count(1)
+    app.get_by_role("tab", name="Antenna").click()
+    expect(app.locator("#swr svg")).to_have_count(0)

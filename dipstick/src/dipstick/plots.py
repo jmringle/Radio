@@ -11,6 +11,7 @@ from xml.sax.saxutils import escape
 
 from dipstick.analysis import THREE_TO_ONE, TWO_TO_ONE, spans
 from dipstick.bands import BANDS
+from dipstick.fault import Reflections
 from dipstick.s11 import Reading
 
 # SWR plot: plot area in SVG units. SWR runs 1 to 10 on a log scale: the part that matters
@@ -32,7 +33,7 @@ STYLE = """
   .grid { stroke: #e3e3e3; }
   .two-to-one, .swr-2 { stroke: #2e7d32; stroke-dasharray: 5 4; fill: none; }
   .swr, .trace { fill: none; stroke: #1f4fa3; stroke-width: 2; }
-  .best { fill: #c62828; }
+  .best, .echo { fill: #c62828; }
   .edge, .r-50, .axis { fill: none; stroke: #999; }
   .note { fill: #2e7d32; }
   .target { stroke: #666; stroke-dasharray: 2 3; }
@@ -95,6 +96,33 @@ def swr_svg(readings: list[Reading], band: str, standalone: bool = True, target_
     parts.append(f'<circle class="best" cx="{bx:.2f}" cy="{by:.2f}" r="4"/>')
     what = "SWR (MHz), ham bands shaded" if ham_bands else "SWR across the band (MHz)"
     parts.append(f'<text x="{LEFT}" y="{TOP - 10}">{escape(band)}: {what}</text>')
+    return _svg(W, H, parts, standalone)
+
+
+ECHO_FLOOR_DB = -60  # the bottom of the echo plot
+
+
+def fault_svg(r: Reflections, standalone: bool = True) -> str:
+    """Echo level (0 dB at the top) against distance along the cable, each listed echo marked.
+    Draws in the SWR plot's classes, so the window's stylesheet colors it the same."""
+    far = r.distances_m[-1]
+
+    def x(d: float) -> float:
+        return LEFT + d / far * (RIGHT - LEFT)
+
+    def y(db: float) -> float:
+        return TOP + min(1.0, max(0.0, db / ECHO_FLOOR_DB)) * (BOTTOM - TOP)
+
+    parts = [f'<rect class="plot-area" x="{LEFT}" y="{TOP}" width="{RIGHT - LEFT}" height="{BOTTOM - TOP}"/>']
+    for db in range(0, ECHO_FLOOR_DB - 1, -20):
+        parts.append(f'<line class="grid" x1="{LEFT}" y1="{y(db):.2f}" x2="{RIGHT}" y2="{y(db):.2f}"/>')
+        parts.append(f'<text x="{LEFT - 8}" y="{y(db) + 4:.2f}" text-anchor="end">{db}</text>')
+    for d, anchor in ((0, "start"), (far / 2, "middle"), (far, "end")):
+        parts.append(f'<text x="{x(d):.2f}" y="{BOTTOM + 18}" text-anchor="{anchor}">{d:g}</text>')
+    parts.append(_polyline("swr", [(x(d), y(db)) for d, db in zip(r.distances_m, r.levels_db)]))
+    for echo in r.echoes:
+        parts.append(f'<circle class="echo" cx="{x(echo.distance_m):.2f}" cy="{y(echo.level_db):.2f}" r="4"/>')
+    parts.append(f'<text x="{LEFT}" y="{TOP - 10}">Echoes along the cable (m), dB</text>')
     return _svg(W, H, parts, standalone)
 
 

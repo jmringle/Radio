@@ -18,6 +18,7 @@ from dipstick.device import DeviceError, NanoVNA, find_port
 from dipstick.balun import CONNECTIONS, RATIOS
 from dipstick.measure import (SECONDS_PER_BAND, BandMeasurement, band_for_target, check_bands, measure_band,
                               measure_bands, measure_cable, measure_choke, measure_loss, measure_transformer)
+from dipstick.plots import fault_svg
 from dipstick.scan import MAX_POINTS
 
 
@@ -112,11 +113,17 @@ def _cable(argv: list[str], connect) -> int:
     parser.add_argument("--vf", help="the cable's velocity factor, e.g. 0.66 (gives the length)")
     parser.add_argument("--length", help="the cable's known length, e.g. 15.2 (meters), 50ft or 6in (gives the velocity factor)")
     parser.add_argument("--max-length", default="50", help="longest cable to plan the sweep for (default 50 m)")
+    parser.add_argument("--out", type=Path, default=Path("output"), help="folder for the echo plot (default: output)")
     parser.add_argument("--port", help="the NanoVNA's serial port, if dipstick can't find it")
     args = parser.parse_args(argv)
     try:
         measured = measure_cable(args.no_antenna, args.vf, args.length, args.max_length, connect, args.port)
         print(measured.report, end="")
+        if measured.faults is not None:  # named from the time only, never from anything typed
+            args.out.mkdir(parents=True, exist_ok=True)
+            path = args.out / f"cable-{datetime.now().strftime('%Y%m%d-%H%M%S')}-echoes.svg"
+            path.write_text(fault_svg(measured.faults), encoding="utf-8")
+            print(f"\nPlot: {path}")
         return 0
     except (DeviceError, ValueError) as error:
         print(f"dipstick: {error}", file=sys.stderr)

@@ -15,6 +15,7 @@ from dipstick.antenna import check as check_antenna
 from dipstick.bands import BANDS, WIDE, band_containing, band_range, covers
 from dipstick.device import DeviceError
 from dipstick.cable import MAX_LENGTH_M, CableResult, analyze, sweep_for
+from dipstick.fault import Reflections, reflections
 from dipstick.plots import smith_svg, swr_svg
 from dipstick.report import FOOT, bands_summary, cable_report, choke_report, loss_report, report_parts, transformer_report
 from dipstick.s11 import Z0, Reading
@@ -175,6 +176,7 @@ class CableMeasurement:
     readings: list[Reading]
     result: CableResult
     report: str
+    faults: Reflections | None = None  # where it echoes, when a velocity factor places the echoes
 
 
 def measure_cable(no_antenna: bool, vf: str | None, length: str | None, max_length: str, connect,
@@ -197,7 +199,10 @@ def measure_cable(no_antenna: bool, vf: str | None, length: str | None, max_leng
     finally:
         nano.close()
     result = analyze(readings, vf=vf, length_m=length)
-    return CableMeasurement(readings, result, cable_report(result, start, stop, points, max_length, names["max_length"]))
+    known_vf = result.vf if result.vf is not None else vf  # a matched end measures none: only a given one
+    faults = None if known_vf is None else reflections(readings, known_vf, max_length, end_m=result.length_m)
+    report = cable_report(result, start, stop, points, max_length, names["max_length"], faults, names["vf"])
+    return CableMeasurement(readings, result, report, faults)
 
 
 @dataclass(frozen=True)

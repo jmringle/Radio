@@ -160,3 +160,38 @@ def test_says_what_the_nanovna_measured_and_why_the_antenna_is_off(capsys):
     _, out, _, _ = run(capsys, ["cable", "--no-antenna", "--vf", "0.66"], fake_nano(planned(12.0, 0.66)))
     assert "What the NanoVNA measured: 101 frequencies from 1.000 to " in out
     assert "echo" in out and "outside the ham bands" in out
+
+
+# --- distance-to-fault in the cable check (docs/plans/distance-to-fault.md, 2026-12-06) -------------
+
+def test_the_report_lists_where_the_cable_echoes(capsys):
+    code, out, _, _ = run(capsys, ["cable", "--no-antenna", "--vf", "0.66"], fake_nano(planned(14.35, 0.66)))
+    assert code == 0 and "Reflections along the cable (distance-to-fault):" in out
+    section = out[out.index("Reflections along the cable"):]
+    assert "14." in section and "the far end" in section
+    assert "resolution is about" in section and "velocity factor" in section
+
+
+def test_the_distance_plot_is_saved(capsys, tmp_path):
+    _, out, _, _ = run(capsys, ["cable", "--no-antenna", "--vf", "0.66"], fake_nano(planned(14.35, 0.66)))
+    saved = list((tmp_path / "output").glob("cable-*-echoes.svg"))
+    assert len(saved) == 1 and saved[0].read_text().startswith("<svg")
+    assert f"Plot: {saved[0].relative_to(tmp_path)}" in out
+
+
+def test_the_plot_goes_where_out_says(capsys, tmp_path):
+    run(capsys, ["cable", "--no-antenna", "--vf", "0.66", "--out", "plots"], fake_nano(planned(14.35, 0.66)))
+    assert len(list((tmp_path / "plots").glob("cable-*-echoes.svg"))) == 1
+
+
+def test_a_matched_end_with_a_velocity_factor_still_shows_echoes(capsys):
+    readings = [type(r)(r.hz, r.s11 * 0.05, r.impedance, r.swr, r.return_loss_db) for r in planned(10.0, 0.66)]
+    _, out, _, _ = run(capsys, ["cable", "--no-antenna", "--vf", "0.66"], fake_nano(readings))
+    assert "Nothing comes back from the far end" in out
+    assert "Reflections along the cable" in out and "any echo listed is a fault" in out
+
+
+def test_a_matched_end_with_only_a_length_cant_place_echoes(capsys):
+    readings = [type(r)(r.hz, r.s11 * 0.05, r.impedance, r.swr, r.return_loss_db) for r in planned(10.0, 0.66, plan_vf=None)]
+    _, out, _, _ = run(capsys, ["cable", "--no-antenna", "--length", "10m"], fake_nano(readings))
+    assert "give the velocity factor" in out and "Plot:" not in out

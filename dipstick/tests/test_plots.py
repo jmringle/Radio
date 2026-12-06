@@ -249,3 +249,16 @@ def test_app_versions_have_no_inline_styles(make):
     root = parse(make(antenna(7_150_000, 60_000)))
     assert list(root.iter(SVG + "style")) == []
     assert all("style" not in e.attrib for e in root.iter())
+
+
+# --- distance-to-fault plot (2026-12-06) ----------------------------------------------------------
+
+def test_the_echo_plot_marks_each_listed_echo_and_labels_its_axis():
+    from test_fault import cable as echo_cable
+
+    from dipstick.fault import reflections
+    from dipstick.plots import fault_svg
+    r = reflections(echo_cable([(6.0, 0.2), (14.35, 0.7)]), 0.66, 50.0, end_m=14.35)
+    svg = fault_svg(r)
+    assert svg.startswith("<svg") and svg.count('class="echo"') == len(r.echoes) == 2
+    assert "Echoes along the cable (m)" in svg and ">0<" in svg and ">50<" in svg and ">-60<" in svg

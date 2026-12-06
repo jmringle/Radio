@@ -1367,3 +1367,9 @@ def test_another_page_cant_open_check_yourself(tmp_path):
     api._current_url = lambda: "http://127.0.0.1:8000/evil.html"
     assert "Only Dipstick's own page" in api.set_quiz_open(True)["error"]
     assert not path.exists()
+
+
+def test_cable_check_answers_the_distance_plot():
+    answer = cable_api(fake_cable_nano(planned(12.0, 0.66))).cable(True, "0.66", "", "50")
+    assert answer["swr_svg"].startswith("<svg") and "<style" not in answer["swr_svg"]
+    assert "Reflections along the cable" in answer["report"]

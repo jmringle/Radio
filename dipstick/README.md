@@ -55,7 +55,7 @@ Plug in the NanoVNA. The header says **NanoVNA connected** when Dipstick has fou
 | Tab | What it does |
 |---|---|
 | **Antenna** | Choose a band (or type a target frequency, such as `146.52`) and press **Sweep**. Fill in **Antenna length** if you know it, so the trim in inches is from your antenna rather than an estimate. Set **Antenna type** (dipole, end-fed half-wave with its main band, quarter-wave vertical, or fixed) for advice that fits it and an estimate of where it should be resonant. **NanoVNA calibrated for** says what the NanoVNA is calibrated for (it can't report that itself; the Calibrate tab fills it in), so a band outside it is reported as not calibrated. You get a short report of what to do (trim, tuner need, the 2:1 and 3:1 ranges), an SWR plot with those ranges shaded, and a Smith chart. The explanations are under **More detail**, which stays open if you leave it open. **Live (repeat)** sweeps again and again while you trim. Tick **More than one band** (or press **All HF**) to sweep several bands in one run, with a summary of each band's best match and tuner need first; **Stop** finishes the band being swept. |
-| **Cable** | Remove the antenna, leave the cable's far end open or shorted, tick **No antenna connected**, and give the velocity factor (to get the length) or the length (to get the velocity factor). |
+| **Cable** | Remove the antenna, leave the cable's far end open or shorted, tick **No antenna connected**, and give the velocity factor (to get the length) or the length (to get the velocity factor). The report and plot also show where along the cable the signal echoes back (distance-to-fault): a bad connector or damage partway along shows as an echo before the far end. With the 50-ohm load on the far end and the velocity factor given, any echo is a fault. |
 | **Balun** | Test a transformer with a resistor of 50 × its ratio on the output, a choke's impedance, or through loss. The tab shows the wiring for each test. |
 | **Calibrate** | Walks you through open, short and load (and optionally isolation and thru for two-port tests) for the band you'll measure, using the kit that came with the NanoVNA. |
 
@@ -78,6 +78,7 @@ dipstick hf --calibrated hf-wide               # say what the NanoVNA is calibra
 dipstick 915                                   # a frequency: sweeps its band (33 cm)
 dipstick cable --no-antenna --vf 0.66          # cable length from the velocity factor
 dipstick cable --no-antenna --length 50ft      # velocity factor from a known length
+dipstick cable --no-antenna --vf 0.66 --out plots  # echo plot (distance-to-fault) saved in plots/
 dipstick balun --no-antenna --ratio 49:1       # 49:1 unun with a 2450-ohm resistor on the output
 dipstick balun --no-antenna --choke            # current balun's choking impedance
 dipstick balun --no-antenna --loss direct      # through loss of one item (or back-to-back for a pair)

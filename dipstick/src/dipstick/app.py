@@ -21,7 +21,7 @@ from dipstick.bands import BANDS, band_range
 from dipstick.device import USB_ID, DeviceError, NanoVNA, device_name, find_port, nanovna_ports, original_firmware_hint
 from dipstick.measure import (band_for_target, measure_band, measure_bands, measure_cable, measure_choke, measure_loss,
                               measure_transformer, shown)
-from dipstick.plots import smith_svg, swr_svg
+from dipstick.plots import fault_svg, smith_svg, swr_svg
 from dipstick.quiz import antenna_questions, cable_questions
 from dipstick.scan import MAX_POINTS
 from dipstick import settings as saved
@@ -221,7 +221,9 @@ class Api:
         {"ok": True, report, smith_svg} or {"ok": False, error}."""
         def measure():
             measured = measure_cable(no_antenna, vf, length, max_length, self._connect, names=_FIELDS)
+            echoes = "" if measured.faults is None else fault_svg(measured.faults, standalone=False)
             return {"report": measured.report, "smith_svg": smith_svg(measured.readings, standalone=False, cable=True),
+                    "swr_svg": echoes,  # the page's plot slot: a cable has no SWR plot
                     "quiz": _quiz(cable_questions(measured.result))}
         return self._one_at_a_time(measure)
 

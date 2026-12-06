@@ -95,7 +95,7 @@ svg .plot-area { fill: var(--panel); stroke: var(--rule); }
 svg .grid { stroke: var(--grid); }
 svg .two-to-one, svg .swr-2 { stroke: var(--good); stroke-dasharray: 5 4; fill: none; }
 svg .swr, svg .trace { fill: none; stroke: var(--trace); stroke-width: 2; }
-svg .best { fill: var(--best); }
+svg .best, svg .echo { fill: var(--best); }
 svg .edge, svg .r-50, svg .axis { fill: none; stroke: var(--muted); }
 svg .note { fill: var(--good); }
 svg .target { stroke: var(--muted); stroke-dasharray: 2 3; }

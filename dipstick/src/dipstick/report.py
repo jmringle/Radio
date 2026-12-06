@@ -6,6 +6,7 @@ from dipstick.bands import BANDS, HF_WIDE, WIDE, covers
 from dipstick.balun import (DEEPEST_DB, GOOD_OHMS, MATCHED, PLENTY_OHMS, POINTS, SHALLOWEST_DB, START_HZ, STOP_HZ,
                             WEAK_OHMS, ChokeResult, LossResult, TransformerResult)
 from dipstick.cable import CableResult
+from dipstick.fault import Reflections
 from dipstick.s11 import Reading
 
 NO_TRIM_PERCENT = 0.5  # closer than this to the target: leave it alone
@@ -410,15 +411,21 @@ FOOT = 0.3048
 
 
 def cable_report(r: CableResult, start_hz: int, stop_hz: int, points: int, max_length_m: float,
-                 longer: str = "--max-length") -> str:
-    """`longer` names the setting for a longer cable: the command's option or the app's field."""
+                 longer: str = "--max-length", faults: Reflections | None = None, vf_name: str = "--vf") -> str:
+    """`longer` names the setting for a longer cable: the command's option or the app's field.
+    `faults`: where the cable echoes (fault.py), when a velocity factor is known to place them."""
     measured = [f"What the NanoVNA measured: {points} frequencies from {_mhz(start_hz)} to {_mhz(stop_hz)} MHz",
                 "  At each one it sent a tiny test signal into the cable and measured the echo from the far end.",
                 "  This sweep goes outside the ham bands, which is why the antenna must be off.", ""]
     if r.end == "matched":
         lines = ["Cable: no echo from the far end", "", *measured,
                  "Nothing comes back from the far end (a dummy load, an antenna, or a cable with a lot of loss),",
-                 "so the length can't be measured. Leave the far end open or short it, and run again."]
+                 "so the length can't be measured. Leave the far end open or short it, and run again.", ""]
+        if faults is None:
+            lines += [f"To see where along the cable anything echoes, give the velocity factor ({vf_name})."]
+        else:
+            lines += _echo_lines(faults, start_hz, stop_hz,
+                                 "  With a load on the far end nothing should echo, so any echo listed is a fault.")
         return "\n".join(lines) + "\n"
     if r.length_m is None:
         answer = f"far end {r.end}; the length couldn't be measured"
@@ -443,8 +450,22 @@ def cable_report(r: CableResult, start_hz: int, stop_hz: int, points: int, max_l
         lines += ["Loss, one way: " + " | ".join(f"{hz // 1_000_000} MHz {db:.2f} dB" for hz, db in sorted(r.loss_db.items())),
                   "  The echo comes back weaker by the cable's loss out and back, so one-way loss is half the",
                   "  return loss. Measured with the end open or shorted; it's close to the loss into a matched load.", ""]
+    if faults is not None:
+        lines += _echo_lines(faults, start_hz, stop_hz)
     lines += [f"Measurable up to {max_length_m:g} m with this sweep; for a longer cable raise {longer}."]
     return "\n".join(lines) + "\n"
+
+
+def _echo_lines(f: Reflections, start_hz: int, stop_hz: int, matched: str | None = None) -> list[str]:
+    """Distance-to-fault: the biggest echoes, biggest first, and how to read them."""
+    found = [f"  {e.distance_m:.1f} m ({e.distance_m / FOOT:.1f} ft): {e.level_db:.1f} dB, {e.label}" for e in f.echoes]
+    return ["Reflections along the cable (distance-to-fault):",
+            *(found or ["  No echoes above -45 dB."]),
+            *([matched] if matched else []),
+            "  Each line is a place the signal echoes back from: the far end, the NanoVNA's own connector, or",
+            f"  anything partway along. The resolution is about {f.resolution_m:.1f} m: echoes closer together than that",
+            "  merge into one. Distances depend on the velocity factor; the levels depend on the calibration",
+            f"  over this sweep ({_mhz(start_hz)} to {_mhz(stop_hz)} MHz).", ""]
 
 
 def _length_lines(r: CableResult, max_length_m: float) -> list[str]:
