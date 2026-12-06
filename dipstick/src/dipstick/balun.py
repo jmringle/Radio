@@ -10,6 +10,7 @@ the antenna at its best, so a real antenna only does worse.
 import math
 from dataclasses import dataclass
 
+from dipstick.analysis import shown
 from dipstick.bands import BANDS
 from dipstick.s11 import Reading, Z0
 
@@ -38,11 +39,11 @@ class TransformerResult:
 
     @property
     def matched(self) -> list[str]:
-        return [b.band for b in self.bands if b.swr <= MATCHED]
+        return [b.band for b in self.bands if shown(b.swr) <= MATCHED]  # as the report shows it
 
     @property
     def unmatched(self) -> list[str]:
-        return [b.band for b in self.bands if b.swr > MATCHED]
+        return [b.band for b in self.bands if shown(b.swr) > MATCHED]
 
 
 def ideal_swr(ratio: str, resistor_ohms: float) -> float:

@@ -205,6 +205,8 @@ def _bandwidth(label: str, ratio: str, span: tuple[float, float] | None, reaches
     if reaches_low and reaches_high:
         return f"{label}: the whole band ({_mhz(low)}-{_mhz(high)} MHz, and maybe beyond)"
     more = ", and it may go lower" if reaches_low else ", and it may go higher" if reaches_high else ""
+    if round(high - low, -3) == 0:  # one reading wide: "0 kHz" would read as none
+        return f"{label}: only right at {_mhz((low + high) / 2)} MHz (narrower than the sweep's steps{more})"
     return f"{label}: {_mhz(low)}-{_mhz(high)} MHz ({(high - low) / 1000:.0f} kHz{more})"
 
 

@@ -6,7 +6,7 @@ that doesn't apply is left out (no trim question for a flat curve; nothing when 
 
 from dataclasses import dataclass
 
-from dipstick.analysis import Summary
+from dipstick.analysis import Summary, shown
 from dipstick.cable import CableResult
 from dipstick.report import NO_TRIM_PERCENT
 
@@ -77,7 +77,7 @@ def _reflected(s: Summary) -> Question:
 def _tuner(s: Summary) -> Question:
     # The band edge farther from the best match: the harder case.
     edge = s.high if s.high.hz - s.best.hz >= s.best.hz - s.low.hz else s.low
-    fine = edge.swr <= 2
+    fine = shown(edge.swr) <= 2  # as the reason shows it: 2.004 reads 2.00
     return Question(f"Could you use {_mhz(edge.hz)} MHz without a tuner, if your radio wants an SWR of 2 or less?",
                     ("Yes", "No"), 0 if fine else 1,
                     f"The SWR at {_mhz(edge.hz)} MHz is {edge.swr:.2f}, {'at or under' if fine else 'over'} 2. "

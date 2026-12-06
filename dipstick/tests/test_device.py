@@ -444,3 +444,10 @@ def test_on_windows_the_device_name_comes_only_from_the_usb_device(monkeypatch):
 @pytest.mark.parametrize("text", ["n/a", " n/a ", "   "])
 def test_pyserials_n_a_is_no_name_even_padded(text):
     assert device_name(Port("/dev/cu.usbmodem1", 0x0483, 0x5740, text, text), usb_name=lambda p: "") == ""
+
+
+def test_the_timeout_hint_doesnt_blame_a_menu():
+    # Checked on a real NanoVNA-H 2026-11-16: an open menu doesn't stop it answering over USB.
+    with pytest.raises(DeviceError) as caught:
+        device({b"version": b""}).ask("version")
+    assert "menu" not in str(caught.value) and "switch it off and on" in str(caught.value)

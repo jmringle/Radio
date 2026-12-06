@@ -401,3 +401,19 @@ def test_a_load_on_the_coax_reads_as_matched():
 
 def test_a_band_just_over_two_to_one_at_one_edge_is_still_a_gentle_slope():
     assert "slopes gently from 2.17 to 1.98" in parts(7_600_000, half_width=700_000, r=96)[0]
+
+
+# --- a stretch only one reading wide (2026-12-06, #5) ----------------------------------------------
+
+def _flat_but_one(swr_at_middle, swr_elsewhere=3.6):
+    readings = []
+    for i in range(101):
+        swr = swr_at_middle if i == 50 else swr_elsewhere
+        readings.append(reading(7_000_000 + i * 3000, complex((swr - 1) / (swr + 1), 0)))
+    return summarize(readings, target_hz=7_150_000)
+
+
+def test_a_bandwidth_only_one_reading_wide_says_so_not_0_khz():
+    tune, _ = report_parts(_flat_but_one(2.998), "40m")
+    assert "0 kHz" not in tune
+    assert "3:1 bandwidth (most built-in tuners): only right at 7.150 MHz" in tune

@@ -206,3 +206,11 @@ def test_28_mhz_is_asked_about_even_when_the_sweep_reaches_50():
     result = CableResult("open", 12.0, 0.66, {7_000_000: 0.43, 14_000_000: 0.58, 28_000_000: 0.84, 50_000_000: 1.12},
                          True, True)
     assert "28 MHz" in about(cable_questions(result), "20 W").ask
+
+
+def test_an_edge_that_shows_as_2_00_counts_as_no_tuner_needed():
+    # 2.004 shows as 2.00 in the question's reason: the answer must agree with what it shows.
+    readings = [reading(7_000_000 + i * 3000, complex((s - 1) / (s + 1), 0))
+                for i, s in enumerate([1.5 if i == 50 else 2.004 for i in range(101)])]
+    q = about(antenna_questions(summarize(readings, target_hz=7_150_000)), "without a tuner")
+    assert "2.00" in q.why and "at or under" in q.why and right(q) == "Yes"

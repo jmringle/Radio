@@ -88,3 +88,10 @@ def test_exactly_2_counts_as_matched():
     readings = [Reading(r.hz, r.s11, r.impedance, 2.0, r.return_loss_db) for r in sweep(lambda hz: 2 * Z0)]
     result = analyze_transformer(readings, "49:1", 2450)
     assert len(result.matched) == 10 and result.unmatched == []
+
+
+def test_a_band_that_shows_as_2_00_counts_as_matched():
+    # 2.004 shows as 2.00: listed as matched, as the report shows it (analysis.shown).
+    readings = [Reading(r.hz, r.s11, r.impedance, 2.004, r.return_loss_db) for r in sweep(lambda hz: 2 * Z0)]
+    result = analyze_transformer(readings, "49:1", 2450)
+    assert len(result.matched) == 10 and result.unmatched == []

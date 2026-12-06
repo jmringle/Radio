@@ -253,7 +253,7 @@ class NanoVNA:
                 silent += 1
                 if silent >= max_silent:
                     raise DeviceError(f"The NanoVNA didn't answer {what!r} within {timeout_s:g} s; "
-                                      "is it switched on and not in a menu?")
+                                      "is it switched on? If it is, switch it off and on, then try again.")
             if len(reply) > self.MAX_REPLY:
                 raise DeviceError(f"The NanoVNA's reply to {what!r} is too long (over "
                                   f"{self.MAX_REPLY // 1024} KB); unplug it and plug it back in")
