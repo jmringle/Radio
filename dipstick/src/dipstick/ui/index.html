@@ -51,6 +51,8 @@
         <option value="efhw">End-fed half-wave</option><option value="vertical">Vertical (quarter-wave)</option>
         <option value="fixed">Fixed (can't be trimmed)</option></select>
       <span id="main-band-field" hidden><label for="main-band">Main band</label> <select id="main-band"></select></span>
+      <!-- The NanoVNA can't report its calibration's range, so the person says it; the Calibrate tab fills it in. -->
+      <label for="calibrated-for">NanoVNA calibrated for</label> <select id="calibrated-for"></select>
       <button id="sweep" type="submit" disabled>Sweep</button>  <!-- enabled once Python is reachable -->
       <button id="live" type="button" disabled>Live (repeat)</button>  <!-- sweeps again and again; becomes Stop -->
       <button id="stop-bands" type="button" hidden>Stop</button>  <!-- during a several-band run: stops after the band being swept -->

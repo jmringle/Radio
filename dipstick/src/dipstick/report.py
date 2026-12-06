@@ -2,7 +2,7 @@
 
 from dipstick.analysis import TWO_TO_ONE, Summary, shown
 from dipstick.antenna import QUARTER_WAVE_FEET_MHZ, Antenna, resonances
-from dipstick.bands import BANDS
+from dipstick.bands import BANDS, HF_WIDE, WIDE, covers
 from dipstick.balun import (DEEPEST_DB, GOOD_OHMS, MATCHED, PLENTY_OHMS, POINTS, SHALLOWEST_DB, START_HZ, STOP_HZ,
                             WEAK_OHMS, ChokeResult, LossResult, TransformerResult)
 from dipstick.cable import CableResult
@@ -18,13 +18,16 @@ def report(s: Summary, band: str, calibrated: bool = False, length_m: float | No
 
 
 def report_parts(s: Summary, band: str, calibrated: bool = False, length_m: float | None = None,
-                 length_name: str = "--antenna-length", antenna: Antenna = Antenna()) -> tuple[str, str]:
+                 length_name: str = "--antenna-length", antenna: Antenna = Antenna(), cal_for: str | None = None,
+                 cal_name: str = "--calibrated") -> tuple[str, str]:
     """(Tune, More detail). Tune is only what you act on: the result, what to do, what a tuner can
     reach. More detail is everything else, so nothing is lost (display review 2026-11-19).
     `calibrated`: calibrated in this app session, so the reminder to calibrate is left out.
     `length_m`: the antenna's length if given, for the trim in inches (otherwise estimated);
     `length_name`: where to give it (the command's option or the app's field).
     `antenna`: its type, if given (antenna.py); not set means the report as it always was.
+    `cal_for`: what the person says the NanoVNA is calibrated for (a band, WIDE or None: unknown), and
+    `cal_name` where to say it; `calibrated` means that covers this band (docs/plans/calibration-range.md).
     Lines that explain start with two spaces (the app shows them dimmer)."""
     if s.nothing_connected:
         worst = ("SWR is infinite everywhere: all of the signal comes back." if s.best.swr == float("inf")
@@ -41,9 +44,15 @@ def report_parts(s: Summary, band: str, calibrated: bool = False, length_m: floa
     at = s.at_target
     tune = [f"{band}: best match SWR {_swr(s.best.swr)} at {_mhz(s.best.hz)} MHz ({_rating(s.best.swr, band)})",
             *trim, f"At {_mhz(at.hz)} MHz now: SWR {_swr(at.swr)}, {tuner_need(at.swr, band)}.", *_bandwidths(s, band)]
-    if not calibrated:
-        tune.append(f"Calibration: the NanoVNA's current one. For the most accurate numbers, recalibrate for {band} "
-                    "(the app's Calibrate tab).")
+    if calibrated and cal_for == WIDE:
+        tune.append(f"Calibration: HF wide covers {band}, but its points are {_WIDE_STEP_MHZ:.3f} MHz apart. For the most "
+                    f"accurate numbers, recalibrate for {band}.")
+    elif not calibrated and cal_for is not None:  # it undercuts every number, so it goes right under the result
+        tune[1:1] = [f"Not calibrated here: the NanoVNA is calibrated for {_cal_label(cal_for)}. Recalibrate for "
+                     f"{band} before trusting these numbers.", f"  {_EDGE}"]
+    elif not calibrated:
+        tune += [f"Calibration: unknown. Recalibrate for {band} (the app's Calibrate tab), or say what the NanoVNA is "
+                 f"calibrated for ({cal_name}).", f"  The NanoVNA doesn't report what it's calibrated for. {_EDGE}"]
     detail = [*_measured(s), "",
               "Across the band: " + " | ".join(f"{_mhz(r.hz)} MHz SWR {_swr(r.swr)}" for r in (s.low, s.middle, s.high)),
               "  SWR (standing wave ratio) says how well the antenna matches your 50-ohm coax:",
@@ -66,7 +75,7 @@ SUSPICIOUS = "suspiciously low below its main band"
 
 
 def bands_summary(results: list[tuple[str, Summary]], total: int, failed: tuple[str, str] | None = None,
-                  uncalibrated: int = 0, antenna: Antenna = Antenna()) -> str:
+                  antenna: Antenna = Antenna(), cal_for: str | None = None, cal_name: str = "--calibrated") -> str:
     """The multi-band summary: the answer in words, then one line per band (docs/plans/multiband-and-compare.md).
     Each band is rated by its best SWR, in the same tuner words as a band report."""
     groups: dict[str, list[str]] = {}
@@ -78,18 +87,25 @@ def bands_summary(results: list[tuple[str, Summary]], total: int, failed: tuple[
              else f"{len(results)} bands")
     lines = [f"{count}: {answer}.", "", f"{'Band':<6} {'Best match':<11} {'SWR':>5}  {'2:1 bandwidth':<26} Tuner"]
     for band, s in results:
+        name = band + ("*" if cal_for is not None and not covers(cal_for, band) else "")  # * outside the calibration
         if s.nothing_connected:
-            lines.append(f"{band:<6} nothing connected (SWR over 10 everywhere)")
+            lines.append(f"{name:<6} nothing connected (SWR over 10 everywhere)")
             continue
         rated = _rated(band, s, antenna)
-        lines.append(f"{band:<6} {_mhz(s.best.hz) + ' MHz':<11} {_swr(s.best.swr):>5}  {_span(s):<26} "
+        lines.append(f"{name:<6} {_mhz(s.best.hz) + ' MHz':<11} {_swr(s.best.swr):>5}  {_span(s):<26} "
                      f"{'suspiciously low: check for loss' if rated == SUSPICIOUS else rated}")
     if failed:
         lines += ["", f"Stopped at {failed[0]}: {failed[1]}"]
-    if uncalibrated:
-        lines += ["", f"Calibration: the NanoVNA's current one for {'all ' if uncalibrated == len(results) else ''}"
-                      f"{uncalibrated} {'band' if uncalibrated == 1 else 'bands'}{'' if uncalibrated == len(results) else f' of {len(results)}'}. "
-                      "It holds one calibration range,", "  so recalibrate for a band to check it closely."]
+    if cal_for is None:
+        lines += ["", f"Calibration: unknown. Say what the NanoVNA is calibrated for ({cal_name}) to have the bands "
+                      "outside it marked.", f"  The NanoVNA doesn't report what it's calibrated for. {_EDGE}"]
+    elif any(not covers(cal_for, band) for band, _ in results):
+        lines += ["", f"* Not calibrated here: the NanoVNA is calibrated for {_cal_label(cal_for)}. Recalibrate for a "
+                      "marked band before trusting its numbers.", f"  {_EDGE}"]
+    else:
+        lines += ["", f"Calibration: for {_cal_label(cal_for)}, which covers every band here."
+                      + (f" Its points are {_WIDE_STEP_MHZ:.3f} MHz apart: recalibrate for a band for its most accurate "
+                         "numbers." if cal_for == WIDE else "")]
     return _text(lines)
 
 
@@ -114,6 +130,20 @@ def _span(s: Summary) -> str:
 
 def _and(items: list[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
+# What the NanoVNA-H firmware does outside its calibrated range (cal_interpolate in main.c, read 2026-12-06).
+_EDGE = ("Outside its calibrated range the NanoVNA corrects every reading with the numbers from the range's nearest "
+         "edge, so they can be well off.")
+
+
+_WIDE_STEP_MHZ = (HF_WIDE[1] - HF_WIDE[0]) / (POINTS - 1) / 1e6  # 0.522 MHz between HF wide's 101 points
+
+
+def _cal_label(calibration: str) -> str:
+    """A calibration's name and range, e.g. "40m (7.000-7.300 MHz)" or "HF wide (1.800-54.000 MHz)"."""
+    low, high = HF_WIDE if calibration == WIDE else BANDS[calibration]
+    return f"{'HF wide' if calibration == WIDE else calibration} ({_mhz(low)}-{_mhz(high)} MHz)"
 
 
 def _text(lines: list[str]) -> str:

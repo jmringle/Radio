@@ -12,7 +12,7 @@ from decimal import Decimal
 from dipstick.analysis import Summary, summarize
 from dipstick import balun
 from dipstick.antenna import check as check_antenna
-from dipstick.bands import BANDS, band_containing, band_range
+from dipstick.bands import BANDS, WIDE, band_containing, band_range, covers
 from dipstick.device import DeviceError
 from dipstick.cable import MAX_LENGTH_M, CableResult, analyze, sweep_for
 from dipstick.plots import smith_svg, swr_svg
@@ -30,7 +30,7 @@ _OHMS = re.compile(r"([0-9]*\.?[0-9]+) ?(k)? ?(ohms?)?", re.IGNORECASE)  # 2450,
 # the command's options, or the app's fields.
 COMMAND_NAMES = {"no_antenna": "run again with --no-antenna", "vf": "--vf", "length": "--length", "max_length": "--max-length",
                  "ratio": "--ratio", "resistor": "--resistor", "antenna_length": "--antenna-length",
-                 "antenna": "--antenna", "main_band": "--main-band"}
+                 "antenna": "--antenna", "main_band": "--main-band", "calibrated": "--calibrated"}
 MAX_ANTENNA_M = 200  # a full-wave 160 m loop is about 165 m; anything longer is a typo
 
 
@@ -67,24 +67,36 @@ def check_band(band: str, target: str | None, points: int) -> tuple[int, int, in
 
 
 def measure_band(band: str, target: str | None, points: int, connect, port: str | None = None,
-                 calibrated: bool = False, antenna_length: str | None = None,
+                 calibrated_for=None, antenna_length: str | None = None,
                  names: dict[str, str] = COMMAND_NAMES, antenna_type=None, main_band=None) -> BandMeasurement:
-    """`calibrated`: the app calibrated in this session, so the report leaves out its reminder.
+    """`calibrated_for`: what the NanoVNA is calibrated for, as the person said (a band, WIDE, or None:
+    unknown); the NanoVNA can't report it (docs/plans/calibration-range.md).
     `antenna_length`: the antenna's length as typed (optional), for the trim in inches.
     `antenna_type`, `main_band`: what kind of antenna it is (optional; see antenna.py)."""
     start, stop, target_hz = check_band(band, target, points)
     name = names["antenna_length"]
     length_m, antenna = _antenna_inputs(antenna_length, antenna_type, main_band, names)
+    calibrated_for = check_calibrated(calibrated_for, names)
     nano = connect(port)
     try:
         readings = scan(nano, start, stop, points)
     finally:
         nano.close()
     summary = summarize(readings, target_hz=target_hz)
-    tune, detail = report_parts(summary, band, calibrated=calibrated, length_m=length_m, length_name=name,
-                                antenna=antenna)
+    tune, detail = report_parts(summary, band, calibrated=covers(calibrated_for, band), length_m=length_m,
+                                length_name=name, antenna=antenna, cal_for=calibrated_for,
+                                cal_name=names["calibrated"])
     return BandMeasurement(band, readings, target_hz, summary, tune + "\n" + detail, tune, detail,
                            swr_svg(readings, band, target_hz=target_hz), smith_svg(readings))
+
+
+def check_calibrated(value, names: dict[str, str] = COMMAND_NAMES) -> str | None:
+    """What the person says the NanoVNA is calibrated for: a band's name or WIDE; None or empty: not set."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, str) and (value in BANDS or value == WIDE):
+        return value
+    raise ValueError(f"{names['calibrated']} must be a band ({', '.join(BANDS)}) or HF wide, got {shown(value)}")
 
 
 def _antenna_inputs(antenna_length, antenna_type, main_band, names: dict[str, str]):
@@ -127,7 +139,7 @@ class BandsMeasurement:
     summary: str  # one line per band, before the bands' own reports
 
 
-def measure_bands(bands: list[str], points: int, connect, port: str | None = None, calibrated_band: str | None = None,
+def measure_bands(bands: list[str], points: int, connect, port: str | None = None, calibrated_for=None,
                   antenna_length: str | None = None, names: dict[str, str] = COMMAND_NAMES,
                   antenna_type=None, main_band=None, should_stop=lambda: False) -> BandsMeasurement:
     """Several one-band scans, each inside its band, with the NanoVNA's settings put back after each.
@@ -138,13 +150,14 @@ def measure_bands(bands: list[str], points: int, connect, port: str | None = Non
     for band in bands:
         check_band(band, None, points)
     _, antenna = _antenna_inputs(antenna_length, antenna_type, main_band, names)
+    calibrated_for = check_calibrated(calibrated_for, names)
     measured, failed = [], None
     for band in bands:
         if measured and should_stop():
             failed = (band, "you pressed Stop")
             break
         try:
-            measured.append(measure_band(band, None, points, connect, port, calibrated=band == calibrated_band,
+            measured.append(measure_band(band, None, points, connect, port, calibrated_for=calibrated_for,
                                          antenna_length=antenna_length, names=names,
                                          antenna_type=antenna_type, main_band=main_band))
         except DeviceError as error:
@@ -153,7 +166,7 @@ def measure_bands(bands: list[str], points: int, connect, port: str | None = Non
             failed = (band, str(error))
             break
     summary = bands_summary([(m.band, m.summary) for m in measured], len(bands), failed,
-                            uncalibrated=sum(m.band != calibrated_band for m in measured), antenna=antenna)
+                            antenna=antenna, cal_for=calibrated_for, cal_name=names["calibrated"])
     return BandsMeasurement(measured, failed, summary)
 
 

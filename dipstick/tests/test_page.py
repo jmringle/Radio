@@ -21,6 +21,7 @@ FAKE_API = """
 window.__calls = [];
 window.__lengths = [];
 window.__antennas = [];
+window.__calFor = [];
 window.__bandsCalls = [];
 window.__stops = 0;
 window.__bandsAnswer = {ok: true, report: "2 bands: no tuner needed on 40m and 20m.\\n", detail: "40m\\nWhat the NanoVNA measured\\n",
@@ -71,15 +72,16 @@ setTimeout(() => {
     serial_ports: async () => { window.__portCalls++; if (window.__portsFail) throw new Error("port list failed"); return window.__ports; },
     use_port: async (device) => { window.__used.push(device); return window.__portAnswer; },
     forget_ports: async () => { window.__forgot++; return window.__portAnswer; },
-    sweep: (band, target, points, length, kind, mainBand) => {
+    sweep: (band, target, points, length, kind, mainBand, calibratedFor) => {
       window.__calls.push([band, target, points]);
+      window.__calFor.push(calibratedFor);
       window.__lengths.push(length);
       window.__antennas.push([kind, mainBand]);
       if (!window.__hold) return Promise.resolve(window.__answer);
       return new Promise(resolve => { window.__release = () => resolve(window.__answer); });
     },
-    sweep_bands: (bands, points, length, kind, mainBand) => {
-      window.__bandsCalls.push([bands, points, length, kind, mainBand]);
+    sweep_bands: (bands, points, length, kind, mainBand, calibratedFor) => {
+      window.__bandsCalls.push([bands, points, length, kind, mainBand, calibratedFor]);
       if (!window.__hold) return Promise.resolve(window.__bandsAnswer);
       return new Promise(resolve => { window.__release = () => resolve(window.__bandsAnswer); });
     },
@@ -772,27 +774,53 @@ def calibrate_fully(app: Page, band):
     app.get_by_role("tab", name="Antenna").click()
 
 
-def test_sweeping_another_band_than_the_calibrated_one_says_so(app: Page):
-    calibrate_fully(app, "2m")  # the fake sweep answers for 40m
+CAL_FOR = "NanoVNA calibrated for"  # docs/plans/calibration-range.md: the NanoVNA can't report it
+
+
+def test_calibrated_for_starts_not_set_and_is_sent_with_the_sweep(app: Page):
+    expect(app.get_by_label(CAL_FOR)).to_have_value("")
     app.get_by_role("button", name="Sweep").click()
-    report = app.locator("#report")
-    expect(report).to_contain_text("Best match")
-    expect(report).to_contain_text("calibrated for 2m")
-    expect(report).to_contain_text("not for 40m")
+    expect(app.locator("#report")).to_contain_text("Best match")
+    assert app.evaluate("window.__calFor") == [""]
 
 
-def test_sweeping_the_calibrated_band_says_nothing_of_it(app: Page):
+def test_finishing_a_calibration_sets_calibrated_for(app: Page):
+    calibrate_fully(app, "2m")
+    expect(app.get_by_label(CAL_FOR)).to_have_value("2m")
+    app.get_by_role("button", name="Sweep").click()
+    expect(app.locator("#report")).to_contain_text("Best match")
+    assert app.evaluate("window.__calFor") == ["2m"]
+
+
+def test_the_page_adds_no_calibration_note_of_its_own(app: Page):
+    calibrate_fully(app, "2m")  # the fake sweep answers for 40m: Python's report says it now
+    app.get_by_role("button", name="Sweep").click()
+    expect(app.locator("#report")).to_contain_text("Best match")
+    expect(app.locator("#report")).not_to_contain_text("calibrated for")
+
+
+def test_starting_a_calibration_clears_calibrated_for(app: Page):
     calibrate_fully(app, "40m")
-    app.get_by_role("button", name="Sweep").click()
-    expect(app.locator("#report")).to_contain_text("Best match")
-    expect(app.locator("#report")).not_to_contain_text("calibrated for")
+    start_calibrating(app, "40m")  # open resets the NanoVNA's calibration
+    expect(app.get_by_label(CAL_FOR)).to_have_value("")
 
 
-def test_with_no_calibration_this_session_a_sweep_says_nothing_of_it(app: Page):
-    app.get_by_label("Band", exact=True).select_option("40m")
+def test_calibrated_for_can_be_chosen_by_hand_and_goes_with_several_bands(ready: Page):
+    app = ready
+    app.get_by_label(CAL_FOR).select_option("wide")
+    app.get_by_label(MULTI).check()
+    app.get_by_role("button", name="All HF").click()
     app.get_by_role("button", name="Sweep").click()
-    expect(app.locator("#report")).to_contain_text("Best match")
-    expect(app.locator("#report")).not_to_contain_text("calibrated for")
+    expect(app.locator("#report")).not_to_be_empty()
+    assert app.evaluate("window.__bandsCalls")[0][5] == "wide"
+
+
+def test_calibrated_for_is_locked_while_live_runs(app: Page):
+    app.get_by_role("button", name="Live").click()
+    expect(app.get_by_label(CAL_FOR)).to_be_disabled()
+    app.wait_for_function("window.__calls.length >= 2")
+    app.get_by_role("button", name="Stop").click()
+    expect(app.get_by_label(CAL_FOR)).to_be_enabled()
 
 
 def test_the_arrow_keys_reach_the_calibrate_tab(app: Page):
@@ -1208,7 +1236,7 @@ def test_calibrating_hf_wide_sends_the_box_and_says_what_comes_after(app: Page):
     expect(panel.get_by_label("No antenna connected")).not_to_be_checked()  # confirmed afresh next time
 
 
-def test_a_band_sweep_after_hf_wide_says_it_isnt_calibrated_for_the_band(app: Page):
+def test_a_band_sweep_after_hf_wide_sends_hf_wide_as_the_calibration(app: Page):
     calibrate_tab(app)
     app.get_by_label("Band to calibrate").select_option(label=HF_WIDE)
     app.get_by_role("tabpanel", name="Calibrate").get_by_label("No antenna connected").check()
@@ -1218,7 +1246,8 @@ def test_a_band_sweep_after_hf_wide_says_it_isnt_calibrated_for_the_band(app: Pa
     app.get_by_role("tab", name="Antenna").click()
     app.get_by_label("Band", exact=True).select_option("40m")
     app.get_by_role("button", name="Sweep").click()
-    expect(app.locator("#report")).to_contain_text("calibrated for 1.8 to 54 MHz (HF wide)")
+    expect(app.locator("#report")).to_contain_text("Best match")
+    assert app.evaluate("window.__calFor") == ["wide"]  # Python's report says what HF wide means for the band
 
 
 @pytest.mark.parametrize("tab, form, calls", [("Cable", "cable-controls", "__cableCalls"),
@@ -1483,7 +1512,7 @@ def test_the_ticked_bands_and_antenna_settings_go_to_python(ready: Page):
     app.get_by_label("Antenna length (optional)").fill("66ft")
     app.get_by_role("button", name="Sweep").click()
     expect(app.locator("#report")).to_contain_text("2 bands: no tuner needed")
-    assert app.evaluate("window.__bandsCalls") == [[["40m", "20m"], 101, "66ft", "", ""]]
+    assert app.evaluate("window.__bandsCalls") == [[["40m", "20m"], 101, "66ft", "", "", ""]]
     assert app.evaluate("window.__calls") == []  # not the one-band sweep
     expect(app.locator("#swr svg")).to_have_count(2)
 

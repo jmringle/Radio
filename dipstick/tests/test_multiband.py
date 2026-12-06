@@ -89,7 +89,19 @@ def test_two_plots_per_band(capsys, tmp_path):
 def test_the_summary_says_calibration_once_for_every_band(capsys):
     _, out, _, _, _ = run(capsys, ["40m", "20m"], [good("40m"), good("20m")])
     summary = out[:out.index("40m: best match")]
-    assert "Calibration: the NanoVNA's current one for all 2 bands" in summary
+    assert summary.count("Calibration: unknown") == 1 and "(--calibrated)" in summary
+
+
+def test_calibrated_marks_the_bands_outside_it(capsys):
+    _, out, _, _, _ = run(capsys, ["40m", "20m", "--calibrated", "40m"], [good("40m"), good("20m")])
+    summary = out[:out.index("40m: best match")]
+    assert "\n20m*" in summary and "\n40m " in summary
+    assert "Not calibrated here: the NanoVNA is calibrated for 40m" in out[out.index("20m: best match"):]
+
+
+def test_calibrated_hf_wide_from_the_command(capsys):
+    _, out, _, _, _ = run(capsys, ["40m", "20m", "--calibrated", "hf-wide"], [good("40m"), good("20m")])
+    assert "which covers every band here" in out and "*" not in out[:out.index("40m: best match")]
 
 
 def test_it_warns_how_long_it_takes(capsys):

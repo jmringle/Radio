@@ -13,7 +13,7 @@ from pathlib import Path
 from serial.tools import list_ports
 
 from dipstick.antenna import TYPES
-from dipstick.bands import BANDS
+from dipstick.bands import BANDS, WIDE
 from dipstick.device import DeviceError, NanoVNA, find_port
 from dipstick.balun import CONNECTIONS, RATIOS
 from dipstick.measure import (SECONDS_PER_BAND, BandMeasurement, band_for_target, check_bands, measure_band,
@@ -47,10 +47,14 @@ def main(argv: list[str] | None = None, connect=connect) -> int:
                              "(efhw: end-fed half-wave; fixed: one you can't trim)")
     parser.add_argument("--main-band", choices=BANDS, metavar="BAND",
                         help="for --antenna efhw: the band it was cut for, e.g. 40m")
+    parser.add_argument("--calibrated", choices=[*BANDS, "hf-wide"], metavar="BAND",
+                        help="what the NanoVNA is calibrated for: a band, or hf-wide (1.8-54 MHz); the NanoVNA can't "
+                             "report it, and bands outside it are marked as not calibrated")
     parser.add_argument("--points", type=int, default=MAX_POINTS, help=f"2 to {MAX_POINTS} (default {MAX_POINTS})")
     parser.add_argument("--port", help="the NanoVNA's serial port, if dipstick can't find it")
     parser.add_argument("--out", type=Path, default=Path("output"), help="folder for the SVG plots (default: output)")
     args = parser.parse_args(argv)
+    args.calibrated = WIDE if args.calibrated == "hf-wide" else args.calibrated
     try:
         if args.band != [args.band[0]] or args.band == ["hf"]:
             return _bands(args, connect)
@@ -60,7 +64,7 @@ def main(argv: list[str] | None = None, connect=connect) -> int:
                 raise ValueError(f"{band} is already the target; give a band with --target, or the frequency alone")
             band, target = band_for_target(band), band
         measured = measure_band(band, target, args.points, connect, args.port, antenna_length=args.antenna_length,
-                                antenna_type=args.antenna, main_band=args.main_band)
+                                antenna_type=args.antenna, main_band=args.main_band, calibrated_for=args.calibrated)
         print(measured.report, end="")
         print(f"\nPlots: {', '.join(str(p) for p in _save_plots(measured, args.out))}")
         return 0
@@ -76,7 +80,7 @@ def _bands(args, connect) -> int:
         raise ValueError("--target is for one band; with several, each band's trim aims at its middle")
     print(f"Sweeping {len(bands)} bands, about {SECONDS_PER_BAND:g} s each.", file=sys.stderr)
     run = measure_bands(bands, args.points, connect, args.port, antenna_length=args.antenna_length,
-                        antenna_type=args.antenna, main_band=args.main_band)
+                        antenna_type=args.antenna, main_band=args.main_band, calibrated_for=args.calibrated)
     print(run.summary)
     for measured in run.measured:
         print("=" * 72, measured.report, sep="\n", end="\n")

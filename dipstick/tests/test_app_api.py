@@ -684,24 +684,27 @@ def calibrated_then_swept(steps):
     return api.sweep("40m", "", 101)["report"]
 
 
-def test_never_calibrated_here_the_report_reminds_you_to():
-    assert "recalibrate" in calibrated_then_swept([])
+def test_with_no_calibration_named_the_report_says_its_unknown():
+    assert "Calibration: unknown" in calibrated_then_swept([])
 
 
-def test_just_calibrated_the_report_leaves_out_the_reminder():
-    # The page adds its own note if the band swept isn't the one calibrated.
-    assert "recalibrate" not in calibrated_then_swept(["open", "short", "load"])
+def test_python_doesnt_guess_from_its_own_calibration():
+    # The page's "NanoVNA calibrated for" list is the only source (docs/plans/calibration-range.md); the
+    # page sets it when a calibration finishes and clears it when one starts.
+    assert "Calibration: unknown" in calibrated_then_swept(["open", "short", "load"])
 
 
-def test_a_calibration_started_and_not_finished_brings_the_reminder_back():
-    # `cal reset` was sent at the open step: the NanoVNA holds no calibration until load finishes.
-    cal = Calibrator()
-    nano = [cal]
-    api = Api(connect=lambda port: nano[0](port))
-    for step in ("open", "short", "load", "open"):
-        api.calibrate("40m", step)
-    nano[0] = lambda port: good_40m()
-    assert "recalibrate" in api.sweep("40m", "", 101)["report"]
+def test_the_calibration_named_by_the_page_is_used():
+    api = Api(connect=lambda port: good_40m())
+    assert "alibrat" not in api.sweep("40m", "", 101, "", "", "", "40m")["report"]
+    assert "Not calibrated here: the NanoVNA is calibrated for 2m" in api.sweep("40m", "", 101, "", "", "", "2m")["report"]
+
+
+@pytest.mark.parametrize("value", ["41m", 7, ["40m"]])
+def test_a_bad_calibration_name_is_refused_and_never_connects(value):
+    opened = []
+    answer = Api(connect=lambda port: opened.append(port)).sweep("40m", "", 101, "", "", "", value)
+    assert answer["ok"] is False and "NanoVNA calibrated for must be" in answer["error"] and opened == []
 
 
 # --- Phase 4: "Check yourself" questions travel with the answer -----------------------------------
@@ -1157,14 +1160,10 @@ def test_after_calibrating_a_band_the_transformer_report_still_reminds():
     assert "Calibrate tab" in api.transformer(True, "49:1", "")["report"]
 
 
-def test_after_calibrating_hf_wide_a_band_sweep_still_reminds():
+def test_with_hf_wide_named_a_band_sweep_still_suggests_its_own_calibration():
     # 0.522 MHz between calibration points: a band sweep is better calibrated over its own band.
-    nano = [Calibrator()]
-    api = Api(connect=lambda port: nano[0](port))
-    for step in ("open", "short", "load"):
-        api.calibrate("wide", step, True)
-    nano[0] = lambda port: good_40m()
-    assert "recalibrate" in api.sweep("40m", "", 101)["report"]
+    report = Api(connect=lambda port: good_40m()).sweep("40m", "", 101, "", "", "", "wide")["report"]
+    assert "HF wide covers 40m" in report and "recalibrate for 40m" in report
 
 
 # --- the generic ST ID: a NanoVNA with the original firmware (2026-11-17) -----------------------------

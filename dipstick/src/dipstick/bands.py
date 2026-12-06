@@ -47,3 +47,17 @@ def check_antenna_sweep(start_hz: int, stop_hz: int) -> None:
 def band_containing(hz: int) -> str | None:
     """The amateur band `hz` is in, or None."""
     return next((name for name, (low, high) in BANDS.items() if low <= hz <= high), None)
+
+
+# A calibration over the Balun tab's range (balun.START_HZ to STOP_HZ), the app's "HF wide".
+WIDE = "wide"
+HF_WIDE = (1_800_000, 54_000_000)
+
+
+def covers(calibration: str | None, band: str) -> bool:
+    """Whether a calibration (a band's name, WIDE, or None: unknown) covers all of `band`."""
+    if calibration is None:
+        return False
+    low, high = HF_WIDE if calibration == WIDE else BANDS[calibration]
+    band_low, band_high = BANDS[band]
+    return low <= band_low and band_high <= high

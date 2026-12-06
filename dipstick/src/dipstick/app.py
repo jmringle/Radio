@@ -31,7 +31,7 @@ PAGE = Path(__file__).parent / "ui" / "index.html"
 # The cable tab's labels, so errors name the field to fix (index.html must match).
 _FIELDS = {"no_antenna": "tick No antenna connected", "vf": "Velocity factor", "length": "Length",
            "max_length": "Longest cable", "ratio": "Ratio", "resistor": "Resistor", "antenna_length": "Antenna length",
-           "antenna": "Antenna type", "main_band": "Main band"}
+           "antenna": "Antenna type", "main_band": "Main band", "calibrated": "NanoVNA calibrated for"}
 # The Calibrate tab's choice for the transformer test's range (index.html must match): 1.8 to 54 MHz,
 # the same 101 points, so the test sweeps exactly the calibrated frequencies.
 WIDE = "wide"
@@ -166,7 +166,8 @@ class Api:
             self._settings["ports"] = []
             return self._save_settings("forgetting the port choice")
 
-    def sweep(self, band, target, points, antenna_length=None, antenna_type=None, main_band=None) -> dict:
+    def sweep(self, band, target, points, antenna_length=None, antenna_type=None, main_band=None,
+              calibrated_for=None) -> dict:
         """Measure a band (or, with no band, the band the target is in); answers
         {"ok": True, band, report, detail, swr_svg, smith_svg} or {"ok": False, error}. `report` is the
         Tune section and `detail` the rest (the page folds it away)."""
@@ -177,8 +178,7 @@ class Api:
                 band = band_for_target(text)
             if not isinstance(band, str):
                 raise ValueError("Choose a band")
-            measured = measure_band(band, text, _points(points), self._connect,
-                                    calibrated=self._calibrated_band not in (None, WIDE),
+            measured = measure_band(band, text, _points(points), self._connect, calibrated_for=calibrated_for,
                                     antenna_length=antenna_length, names=_FIELDS,
                                     antenna_type=antenna_type, main_band=main_band)
             # The window's stylesheet colors the plots (its security policy blocks inline styles).
@@ -188,7 +188,8 @@ class Api:
                     "quiz": _quiz(antenna_questions(measured.summary))}
         return self._one_at_a_time(measure)
 
-    def sweep_bands(self, bands, points, antenna_length=None, antenna_type=None, main_band=None) -> dict:
+    def sweep_bands(self, bands, points, antenna_length=None, antenna_type=None, main_band=None,
+                    calibrated_for=None) -> dict:
         """Measure several bands, one scan each; answers {"ok": True, report, detail, swr_svg, smith_svg, quiz}
         or {"ok": False, error}. `report` is the summary and each band's Tune section, `detail` each band's
         More detail, `swr_svg` one plot per band. No Smith charts or questions: one per band is too many
@@ -197,8 +198,7 @@ class Api:
             if isinstance(bands, list) and len(bands) < 2:
                 raise ValueError("Choose at least two bands (or untick More than one band)")
             self._stop.clear()
-            calibrated = self._calibrated_band if self._calibrated_band not in (None, WIDE) else None
-            run = measure_bands(bands, _points(points), self._connect, calibrated_band=calibrated,
+            run = measure_bands(bands, _points(points), self._connect, calibrated_for=calibrated_for,
                                 antenna_length=antenna_length, names=_FIELDS, antenna_type=antenna_type,
                                 main_band=main_band, should_stop=self._stop.is_set)
             rule = "\n" + "=" * 60 + "\n"

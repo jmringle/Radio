@@ -121,7 +121,7 @@ def test_an_open_port_says_all_of_the_signal_comes_back():
 
 
 def test_calibration_reminder():
-    assert "recalibrate" in text(7_150_000)
+    assert "Calibration: unknown. Recalibrate for 40m" in text(7_150_000)
 
 
 def test_no_calibration_reminder_just_after_calibrating():
@@ -179,7 +179,10 @@ def test_the_tune_section_is_only_what_you_act_on():
         "At 7.150 MHz now: SWR 3.03, needs a wide-range external tuner.",
         "2:1 bandwidth (no tuner needed): 7.000-7.111 MHz (111 kHz, and it may go lower)",
         "3:1 bandwidth (most built-in tuners): 7.000-7.149 MHz (149 kHz, and it may go lower)",
-        "Calibration: the NanoVNA's current one. For the most accurate numbers, recalibrate for 40m (the app's Calibrate tab).",
+        "Calibration: unknown. Recalibrate for 40m (the app's Calibrate tab), or say what the NanoVNA is calibrated "
+        "for (--calibrated).",
+        "  The NanoVNA doesn't report what it's calibrated for. Outside its calibrated range the NanoVNA corrects every "
+        "reading with the numbers from the range's nearest edge, so they can be well off.",
     ]
 
 

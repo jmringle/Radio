@@ -42,6 +42,10 @@ function ready() {
     wide.value = WIDE;
     wide.textContent = "HF wide, 1.8 to 54 MHz (Balun tab)";
     $("cal-band").append(wide);
+    const calFor = $("calibrated-for");  // what the NanoVNA is calibrated for: "" means not set
+    calFor.append(...[...$("cal-band").options].map((option) => option.cloneNode(true)));
+    calFor.options[0].textContent = "Not set";
+    calFor.value = "";
     $("cal-band").value = "";
     $("sweep").disabled = false;  // only now can a sweep reach Python
     $("live").disabled = $("multi").checked;  // ticked before Python was ready: Live stays off
@@ -136,11 +140,13 @@ const endFed = () => $("antenna-type").value === "efhw";
 // Main band goes only with an end-fed: Python refuses it with any other type.
 const sweepOnce = () => ask(() => window.pywebview.api.sweep($("band").value, $("target").value, POINTS,
                                                              $("antenna-length").value, $("antenna-type").value,
-                                                             endFed() ? $("main-band").value : ""));
+                                                             endFed() ? $("main-band").value : "",
+                                                             $("calibrated-for").value));
 $("antenna-type").addEventListener("change", () => { $("main-band-field").hidden = !endFed(); });
 
 function lock(locked) {
-  for (const id of ["band", "target", "antenna-length", "antenna-type", "main-band", "sweep", "multi", "all-hf"]) {
+  for (const id of ["band", "target", "antenna-length", "antenna-type", "main-band", "calibrated-for", "sweep", "multi",
+                    "all-hf"]) {
     $(id).disabled = locked;
   }
   for (const box of bandBoxes()) box.disabled = locked;
@@ -175,7 +181,7 @@ async function sweepBands() {
   $("stop-bands").hidden = false;
   $("status").textContent = `Sweeping ${bands.length} bands, about ${Math.ceil(bands.length * SECONDS_PER_BAND)} s…`;
   await ask(() => window.pywebview.api.sweep_bands(bands, POINTS, $("antenna-length").value, $("antenna-type").value,
-                                                   endFed() ? $("main-band").value : ""));
+                                                   endFed() ? $("main-band").value : "", $("calibrated-for").value));
   $("stop-bands").hidden = true;
   lock(false);
   running(false);
@@ -193,14 +199,7 @@ function running(on) {
 function show(answer) {
   $("error").textContent = answer.ok ? "" : answer.error;
   if (answer.ok && answer.band) $("band").value = answer.band;  // the band actually swept
-  // A band other than this session's calibration: the reading isn't calibrated for it.
-  const note = answer.ok && answer.band && calibratedBand && answer.band !== calibratedBand
-    ? `Note: the NanoVNA was calibrated for ${calName(calibratedBand)} on the Calibrate tab, not for ` +
-      `${answer.band}, so this reading isn't calibrated for this band (unless you've switched the ` +
-      `NanoVNA off and on since, which goes back to its saved calibration). Calibrate ${answer.band} ` +
-      "for a reading you can trust.\n\n"
-    : "";
-  showLines($("report"), answer.ok ? note + answer.report : "");
+  showLines($("report"), answer.ok ? answer.report : "");  // Python says whether the band is calibrated
   showLines($("detail-text"), answer.ok ? answer.detail || "" : "");  // only a band sweep has detail
   $("detail").hidden = !(answer.ok && answer.detail);
   lastQuiz = answer.ok && Array.isArray(answer.quiz) ? answer.quiz : [];
@@ -440,7 +439,6 @@ $("balun-controls").addEventListener("submit", async (event) => {
 
 // --- calibrating: open, short, load (then isolation and thru for Both ports), over one band (or HF wide)
 const WIDE = "wide";  // app.py's WIDE: the transformer test's range, 1.8 to 54 MHz
-const calName = (band) => band === WIDE ? "1.8 to 54 MHz (HF wide)" : band;
 const CAL_STEPS = {
   open: "screw the open standard onto CH0. An open reflects all of the signal straight " +
         "back, in step: it shows the NanoVNA what nothing connected looks like at its connector.",
@@ -459,7 +457,6 @@ const stepName = (step) => step === "isoln" ? "isolation" : step;
 let calStep = "open";  // the next standard to measure
 let calDone = "";      // the band just calibrated, until another calibration starts
 let calDoneBoth = false;  // whether that calibration covered both ports
-let calibratedBand = "";  // the band the NanoVNA holds this session's calibration for, until the next open resets it
 const PARTWAY = "The other tabs open again after the last step. To stop partway, set the band back to " +
   "Choose a band and switch the NanoVNA off and on (it goes back to its saved calibration).";
 
@@ -510,8 +507,8 @@ $("cal-controls").addEventListener("submit", async (event) => {
     const answer = await window.pywebview.api.calibrate(band, calStep, $("cal-no-antenna").checked, $("cal-both").checked);
     $("error").textContent = answer.ok ? "" : answer.error;
     if (answer.ok) {
-      if (calStep === "open") calibratedBand = "";  // open reset the NanoVNA's calibration
-      if (!answer.next) calibratedBand = band;
+      if (calStep === "open") $("calibrated-for").value = "";  // open reset the NanoVNA's calibration
+      if (!answer.next) $("calibrated-for").value = band;
       calDone = answer.next ? "" : band;
       calDoneBoth = $("cal-both").checked;
       calStep = answer.next || "open";
