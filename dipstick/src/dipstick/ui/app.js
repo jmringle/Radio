@@ -11,6 +11,7 @@ let pythonReady = false;      // the bridge's functions have arrived
 let lastQuiz = [];            // the last result's "Check yourself" questions, shown once Live stops
 let quizOn = true;            // the Show Check yourself box; Python remembers it between launches
 let detailOpen = false;       // a band report's More detail; Python remembers it too
+let quizOpen = false;         // Check yourself unfolded; Python remembers it too
 
 function ready() {
   window.pywebview.api.bands().then((bands) => {
@@ -52,6 +53,7 @@ function ready() {
   window.pywebview.api.settings().then((settings) => {
     quizOn = $("quiz-on").checked = settings.quiz !== false;
     $("detail").open = detailOpen = settings.detail === true;
+    $("quiz-fold").open = quizOpen = settings.quiz_open === true;
     $("quiz-on").disabled = false;
   });
   checkConnection();
@@ -266,6 +268,17 @@ $("quiz-on").addEventListener("change", async () => {
 });
 
 // "toggle" also fires when the saved setting opens it at start; only a change from what Python has is saved.
+$("quiz-fold").addEventListener("toggle", async () => {
+  if ($("quiz-fold").open === quizOpen) return;  // opened from the saved setting: nothing to save
+  quizOpen = $("quiz-fold").open;
+  try {
+    const answer = await window.pywebview.api.set_quiz_open(quizOpen);
+    if (!answer.ok) $("error").textContent = answer.error;
+  } catch (error) {
+    $("error").textContent = `Couldn't save whether Check yourself is open: ${error}`;
+  }
+});
+
 $("detail").addEventListener("toggle", async () => {
   if ($("detail").open === detailOpen) return;
   detailOpen = $("detail").open;

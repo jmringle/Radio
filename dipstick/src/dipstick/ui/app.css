@@ -79,7 +79,8 @@ figure svg { display: block; width: 100%; height: auto; }
 #detail summary { cursor: pointer; color: var(--muted); }
 #detail-text { margin: 0.6rem 0 0; }
 #quiz { background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 0.9rem 1rem; margin: 1rem 0 0; }
-#quiz h2 { margin: 0 0 0.5rem; font-size: 1.05rem; }
+#quiz summary { cursor: pointer; font-weight: 600; font-size: 1.05rem; }
+#quiz-questions { margin: 0.5rem 0 0; }
 #quiz fieldset { border: 0; margin: 0; padding: 0.5rem 0 0.4rem; }
 #quiz legend { font-weight: 600; padding: 0; max-width: 60em; }
 #quiz label { display: inline-block; margin: 0.35rem 1.25rem 0 0; color: var(--ink); cursor: pointer; }

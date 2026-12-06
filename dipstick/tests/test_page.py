@@ -45,7 +45,8 @@ window.__chokeAnswer = {ok: true, report: "Choke: good on 160m, 80m, 40m.\\n"};
 window.__lossCalls = [];
 window.__lossAnswer = {ok: true, report: "Through loss, direct: most 0.50 dB on 6m, least 0.10 dB on 160m.\\n"};
 window.__calError = null;
-window.__settings = {quiz: true, detail: false};
+window.__settings = {quiz: true, detail: false, quiz_open: true};
+window.__quizOpenSaved = [];
 window.__saved = [];
 window.__detailSaved = [];
 window.__saveAnswer = {ok: true};
@@ -66,6 +67,7 @@ setTimeout(() => {
     settings: async () => window.__settings,
     set_quiz: async (on) => { window.__saved.push(on); return window.__saveAnswer; },
     set_detail: async (on) => { window.__detailSaved.push(on); return window.__saveAnswer; },
+    set_quiz_open: async (on) => { window.__quizOpenSaved.push(on); return window.__saveAnswer; },
     serial_ports: async () => { window.__portCalls++; if (window.__portsFail) throw new Error("port list failed"); return window.__ports; },
     use_port: async (device) => { window.__used.push(device); return window.__portAnswer; },
     forget_ports: async () => { window.__forgot++; return window.__portAnswer; },
@@ -301,7 +303,7 @@ def test_check_yourself_appears_under_a_sweep(app: Page):
     app.get_by_role("button", name="Sweep").click()
     quiz = app.get_by_role("region", name="Check yourself")
     expect(quiz).to_be_visible()
-    expect(quiz.get_by_role("group")).to_have_count(2)
+    expect(quiz.locator("#quiz-questions").get_by_role("group")).to_have_count(2)  # the fold (details) is a group too
     expect(quiz.get_by_role("group", name="Should the antenna be longer or shorter?")).to_be_visible()
 
 
@@ -1335,7 +1337,7 @@ def test_opening_more_detail_shows_it_and_tells_python(app: Page):
 
 
 def test_more_detail_opens_by_itself_when_python_remembers_open(page: Page):
-    page.add_init_script(FAKE_API + "window.__settings = {quiz: true, detail: true};")
+    page.add_init_script(FAKE_API + "window.__settings = {quiz: true, detail: true, quiz_open: true};")
     page.goto(PAGE)
     page.get_by_role("button", name="Sweep").click()
     expect(page.locator("#detail-text")).to_contain_text("What the NanoVNA measured")
@@ -1529,3 +1531,47 @@ def test_ticking_more_than_one_band_before_python_is_ready_keeps_live_off(page: 
     page.get_by_label(MULTI).check()  # before the fake answers
     expect(page.get_by_role("button", name="Sweep")).to_be_enabled()
     expect(page.get_by_role("button", name="Live")).to_be_disabled()
+
+
+# --- Check yourself folded, like More detail (user, 2026-12-06): closed unless left open last time ---
+
+def closed_quiz_page(page: Page) -> Page:
+    page.add_init_script(FAKE_API + "window.__settings = {quiz: true, detail: false, quiz_open: false};")
+    page.goto(PAGE)
+    expect(page.get_by_role("button", name="Sweep")).to_be_enabled()
+    page.evaluate(f"window.__answer = Object.assign({{}}, window.__answer, {{quiz: {QUIZ}}})")
+    return page
+
+
+def test_check_yourself_is_folded_closed_by_default(page: Page):
+    app = closed_quiz_page(page)
+    app.get_by_role("button", name="Sweep").click()
+    expect(app.get_by_role("region", name="Check yourself")).to_be_visible()
+    expect(app.get_by_text("Check yourself", exact=True)).to_be_visible()  # the heading to click
+    expect(app.get_by_role("group", name="Should the antenna be longer or shorter?")).to_be_hidden()
+
+
+def test_opening_check_yourself_shows_the_questions_and_tells_python(page: Page):
+    app = closed_quiz_page(page)
+    app.get_by_role("button", name="Sweep").click()
+    app.get_by_text("Check yourself", exact=True).click()
+    expect(app.get_by_role("group", name="Should the antenna be longer or shorter?")).to_be_visible()
+    app.get_by_text("Check yourself", exact=True).click()
+    expect(app.get_by_role("group", name="Should the antenna be longer or shorter?")).to_be_hidden()
+    app.wait_for_function("window.__quizOpenSaved.length === 2")
+    assert app.evaluate("window.__quizOpenSaved") == [True, False]
+
+
+def test_check_yourself_opens_by_itself_when_python_remembers_open(app: Page):
+    with_quiz(app)
+    app.get_by_role("button", name="Sweep").click()
+    expect(app.get_by_role("group", name="Should the antenna be longer or shorter?")).to_be_visible()
+    assert app.evaluate("window.__quizOpenSaved") == []  # opening it from the setting isn't a change to save
+
+
+def test_a_failed_save_of_check_yourself_open_says_so(page: Page):
+    app = closed_quiz_page(page)
+    app.evaluate('window.__saveAnswer = {ok: false, error: "Couldn\'t save whether Check yourself is open (disk full)"}')
+    app.get_by_role("button", name="Sweep").click()
+    app.get_by_text("Check yourself", exact=True).click()
+    expect(app.get_by_role("alert")).to_contain_text("Couldn't save whether Check yourself is open")

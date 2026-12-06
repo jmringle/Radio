@@ -317,8 +317,9 @@ class Api:
         return self._one_at_a_time(measure)
 
     def settings(self) -> dict:
-        """The saved choices the page shows: {"quiz": True or False, "detail": True or False}."""
-        return {"quiz": self._settings["quiz"], "detail": self._settings["detail"]}
+        """The saved choices the page shows: {"quiz", "detail", "quiz_open"}, each True or False."""
+        return {"quiz": self._settings["quiz"], "detail": self._settings["detail"],
+                "quiz_open": self._settings["quiz_open"]}
 
     def set_quiz(self, on) -> dict:
         """Show the "Check yourself" questions or not; remembered for the next launch. Answers
@@ -341,6 +342,17 @@ class Api:
         with self._saving:
             self._settings["detail"] = on
             return self._save_settings("whether More detail is open")
+
+    def set_quiz_open(self, on) -> dict:
+        """Unfold the "Check yourself" questions or not; remembered for the next launch. Answers
+        {"ok": True} or {"ok": False, error}."""
+        if refusal := self._left_page():
+            return refusal
+        if not isinstance(on, bool):
+            return {"ok": False, "error": f"Check yourself must be open or closed, got {shown(on)}"}
+        with self._saving:
+            self._settings["quiz_open"] = on
+            return self._save_settings("whether Check yourself is open")
 
     def _save_settings(self, what: str) -> dict:
         """Writes the settings file (when there is one); the caller holds _saving."""
