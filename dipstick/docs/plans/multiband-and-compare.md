@@ -1,6 +1,6 @@
 # Plan: multi-band sweep and before/after compare
 
-Status: acceptance criteria drafted 2026-11-17, not built. Decisions marked **(approved)** were approved 2026-11-17; **(undecided)** is still open.
+Status: acceptance criteria drafted 2026-11-17; part A being built 2026-12-06. Decisions marked **(approved)** were approved 2026-11-17; **(undecided)** is still open.
 
 ## Why
 
@@ -21,6 +21,9 @@ Status: acceptance criteria drafted 2026-11-17, not built. Decisions marked **(a
 
 - Command: `dipstick 40m 20m 15m 10m`. Several bands are given where one is today, and existing options keep working (`--points`, `--port`, `--out`).
 - App, Antenna tab: a **More than one band** checkbox that turns the band list into checkboxes. Sweep runs them in the order listed.
+
+- **All HF shortcut (user asked 2026-12-06, to see where an antenna matches when it isn't resonant in one band):** `dipstick hf` sweeps 160, 80, 40, 30, 20, 17, 15, 12 and 10 m (60 m is channels, not a band dipstick sweeps). `hf` must be given alone **(my call)**. App: an "All HF bands" choice. With `--antenna`, each band's report uses the type (an end-fed's main band and higher bands as in docs/plans/antenna-type.md).
+- **Build order (my call):** command and measure layer first, then the app.
 
 ### Acceptance criteria
 

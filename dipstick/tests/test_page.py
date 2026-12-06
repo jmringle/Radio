@@ -21,6 +21,11 @@ FAKE_API = """
 window.__calls = [];
 window.__lengths = [];
 window.__antennas = [];
+window.__bandsCalls = [];
+window.__stops = 0;
+window.__bandsAnswer = {ok: true, report: "2 bands: no tuner needed on 40m and 20m.\\n", detail: "40m\\nWhat the NanoVNA measured\\n",
+                        swr_svg: '<svg xmlns="http://www.w3.org/2000/svg" class="test-swr"></svg><svg xmlns="http://www.w3.org/2000/svg" class="test-swr"></svg>',
+                        smith_svg: "", quiz: []};
 window.__answer = {ok: true, band: "40m", report: "40m: 7.000-7.300 MHz, 101 points\\n\\nBest match: SWR 1.20 at 7.150 MHz (excellent)\\n",
                    detail: "What the NanoVNA measured: 101 frequencies\\n  At each one it sent a tiny test signal\\n",
                    swr_svg: '<svg xmlns="http://www.w3.org/2000/svg" class="test-swr" viewBox="0 0 10 10"><polyline class="swr" points="0,0 10,10"/></svg>',
@@ -71,6 +76,12 @@ setTimeout(() => {
       if (!window.__hold) return Promise.resolve(window.__answer);
       return new Promise(resolve => { window.__release = () => resolve(window.__answer); });
     },
+    sweep_bands: (bands, points, length, kind, mainBand) => {
+      window.__bandsCalls.push([bands, points, length, kind, mainBand]);
+      if (!window.__hold) return Promise.resolve(window.__bandsAnswer);
+      return new Promise(resolve => { window.__release = () => resolve(window.__bandsAnswer); });
+    },
+    stop_bands: async () => { window.__stops++; return {ok: true}; },
     cable: (noAntenna, vf, length, longest) => {
       window.__cableCalls.push([noAntenna, vf, length, longest]);
       if (!window.__hold) return Promise.resolve(window.__cableAnswer);
@@ -1432,3 +1443,89 @@ def test_the_antenna_type_is_locked_while_live_runs(app: Page):
     app.get_by_role("button", name="Stop").click()
     expect(app.get_by_label(TYPE)).to_be_enabled()
     expect(app.get_by_label(MAIN)).to_be_enabled()
+
+
+# --- several bands in one run (docs/plans/multiband-and-compare.md, 2026-12-06) ---------------------
+
+MULTI = "More than one band"
+
+
+@pytest.fixture
+def ready(app: Page) -> Page:
+    """The page once the fake Python side has answered: filling the band list shifts the controls,
+    so a click before then can miss (the 50 ms race noted 2026-11-17)."""
+    expect(app.get_by_role("button", name="Sweep")).to_be_enabled()
+    return app
+HF = ["160m", "80m", "40m", "30m", "20m", "17m", "15m", "12m", "10m"]
+
+
+def test_more_than_one_band_swaps_the_band_list_for_boxes(ready: Page):
+    app = ready
+    expect(app.get_by_label(MULTI)).not_to_be_checked()
+    expect(app.get_by_role("group", name="Bands")).to_be_hidden()
+    app.get_by_label(MULTI).check()
+    expect(app.get_by_role("group", name="Bands")).to_be_visible()
+    expect(app.get_by_label("Band", exact=True)).to_be_hidden()
+    expect(app.get_by_label(TARGET)).to_be_hidden()
+    expect(app.get_by_role("button", name="Live")).to_be_disabled()
+    app.get_by_label(MULTI).uncheck()
+    expect(app.get_by_label("Band", exact=True)).to_be_visible()
+    expect(app.get_by_role("button", name="Live")).to_be_enabled()
+
+
+def test_the_ticked_bands_and_antenna_settings_go_to_python(ready: Page):
+    app = ready
+    app.get_by_label(MULTI).check()
+    app.get_by_role("group", name="Bands").get_by_label("40m", exact=True).check()
+    app.get_by_role("group", name="Bands").get_by_label("20m", exact=True).check()
+    app.get_by_label("Antenna length (optional)").fill("66ft")
+    app.get_by_role("button", name="Sweep").click()
+    expect(app.locator("#report")).to_contain_text("2 bands: no tuner needed")
+    assert app.evaluate("window.__bandsCalls") == [[["40m", "20m"], 101, "66ft", "", ""]]
+    assert app.evaluate("window.__calls") == []  # not the one-band sweep
+    expect(app.locator("#swr svg")).to_have_count(2)
+
+
+def test_all_hf_ticks_every_hf_band_and_nothing_else(ready: Page):
+    app = ready
+    app.get_by_label(MULTI).check()
+    app.get_by_role("button", name="All HF").click()
+    app.get_by_role("button", name="Sweep").click()
+    expect(app.locator("#report")).not_to_be_empty()
+    assert app.evaluate("window.__bandsCalls")[0][0] == ["160m", "80m", "40m", "20m"]  # the fake offers these HF bands, then 2m and 70cm
+
+
+def test_stop_asks_python_to_stop_after_the_band_and_everything_is_locked_meanwhile(ready: Page):
+    app = ready
+    app.evaluate("window.__hold = true")
+    app.get_by_label(MULTI).check()
+    app.get_by_role("button", name="All HF").click()
+    app.get_by_role("button", name="Sweep").click()
+    expect(app.get_by_role("tab", name="Cable")).to_be_disabled()
+    expect(app.get_by_label(MULTI)).to_be_disabled()
+    expect(app.get_by_role("group", name="Bands").get_by_label("40m", exact=True)).to_be_disabled()
+    expect(app.locator("#status")).to_contain_text("Sweeping 4 bands, about 6 s")  # the fake offers 4 HF bands
+    app.get_by_role("button", name="Stop").click()
+    expect(app.get_by_role("button", name="Stopping…")).to_be_disabled()
+    assert app.evaluate("window.__stops") == 1
+    app.evaluate("window.__release()")
+    expect(app.get_by_role("tab", name="Cable")).to_be_enabled()
+    expect(app.get_by_role("button", name="Stop")).to_be_hidden()
+    expect(app.get_by_label(MULTI)).to_be_enabled()
+
+
+def test_a_python_refusal_is_shown(ready: Page):
+    app = ready
+    app.evaluate('window.__bandsAnswer = {ok: false, error: "Choose at least two bands (or untick More than one band)"}')
+    app.get_by_label(MULTI).check()
+    app.get_by_role("button", name="Sweep").click()
+    expect(app.get_by_role("alert")).to_contain_text("Choose at least two bands")
+
+
+def test_ticking_more_than_one_band_before_python_is_ready_keeps_live_off(page: Page):
+    page.add_init_script(FAKE_API.replace("}, 50);", "}, 1500);"))
+    page.goto(PAGE)
+    expect(page.get_by_role("button", name="Sweep")).to_be_disabled()
+    page.get_by_label(MULTI).check()  # before the fake answers
+    expect(page.get_by_role("button", name="Sweep")).to_be_enabled()
+    expect(page.get_by_role("button", name="Live")).to_be_disabled()

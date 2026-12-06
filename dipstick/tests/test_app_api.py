@@ -210,7 +210,7 @@ def test_the_page_can_only_reach_public_methods():
     public = {name for name in vars(Api(connect=None)) if not name.startswith("_")}
     assert public == set()
     assert {name for name in dir(Api) if not name.startswith("_")} == {"bands", "cable", "calibrate", "choke", "forget_ports", "loss", "nanovna",
-                                                                         "serial_ports", "set_detail", "set_quiz", "settings", "sweep",
+                                                                         "serial_ports", "set_detail", "set_quiz", "settings", "stop_bands", "sweep", "sweep_bands",
                                                                          "transformer", "use_port"}
 
 
@@ -1248,3 +1248,87 @@ def test_a_bad_antenna_type_is_explained_in_the_apps_words_and_never_connects(ki
     opened = []
     answer = Api(connect=lambda port: opened.append(port)).sweep("40m", "", 101, "", kind, main_band)
     assert answer["ok"] is False and words in answer["error"] and opened == []
+
+
+# --- several bands in one run (docs/plans/multiband-and-compare.md, 2026-12-06) ---------------------
+
+from test_multiband import good as good_band  # noqa: E402
+
+
+def handing_out(*nanos):
+    """A connect() that hands out each (NanoVNA, link) pair in turn, or raises an exception given."""
+    items = list(nanos)
+
+    def connect(port):
+        item = items.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item[0]
+    return connect
+
+
+def test_sweep_bands_answers_the_summary_then_each_bands_tune():
+    answer = Api(connect=handing_out(good_band("40m"), good_band("20m"))).sweep_bands(["40m", "20m"], 101)
+    assert answer["ok"] is True and answer["report"].startswith("2 bands: no tuner needed on 40m and 20m.")
+    assert answer["report"].index("40m: best match") < answer["report"].index("20m: best match")
+    assert "For the curious" not in answer["report"] and answer["detail"].count("For the curious") == 2
+    assert answer["swr_svg"].count("<svg") == 2 and answer["smith_svg"] == "" and answer["quiz"] == []
+
+
+def test_sweep_bands_takes_the_antenna_settings():
+    connect = handing_out(good_band("40m"), good_band("10m"))
+    answer = Api(connect=connect).sweep_bands(["40m", "10m"], 101, "", "efhw", "40m")
+    assert "10m is a higher band for an end-fed cut for 40m" in answer["report"]
+
+
+@pytest.mark.parametrize("bands, words", [
+    ("40m", "Bands must be a list"), ([], "Choose at least two bands"), (["40m"], "Choose at least two bands"),
+    (["40m", 7], "Bands must be a list"), (["40m", "40m"], "given twice"), (["40m", "x" * 300], "isn't a band"),
+    (["hf", "40m"], "Give hf alone"),
+])
+def test_bad_band_lists_are_refused_and_never_connect(bands, words):
+    opened = []
+    answer = Api(connect=lambda port: opened.append(port)).sweep_bands(bands, 101)
+    assert answer["ok"] is False and words in answer["error"] and opened == [] and len(answer["error"]) < 250
+
+
+def test_an_unplug_partway_still_answers_the_bands_done():
+    from dipstick.device import DeviceError as Unplugged
+    connect = handing_out(good_band("40m"), Unplugged("The NanoVNA disconnected"))
+    answer = Api(connect=connect).sweep_bands(["40m", "20m", "10m"], 101)
+    assert answer["ok"] is True and "Stopped at 20m: The NanoVNA disconnected" in answer["report"]
+    assert answer["report"].startswith("1 of 3 bands measured")
+
+
+def test_stop_finishes_the_band_being_swept_and_reports_it():
+    api = None
+    first = good_band("40m")
+
+    def connect(port):
+        api.stop_bands()  # pressed while 40m is being swept
+        return first[0]
+    api = Api(connect=connect)
+    answer = api.sweep_bands(["40m", "20m", "10m"], 101)
+    assert answer["ok"] is True and "40m: best match" in answer["report"]
+    assert "Stopped at 20m: you pressed Stop" in answer["report"]
+
+
+def test_a_stop_before_the_run_doesnt_stop_the_next_run():
+    api = Api(connect=handing_out(good_band("40m"), good_band("20m")))
+    assert api.stop_bands() == {"ok": True}
+    assert "Stopped" not in api.sweep_bands(["40m", "20m"], 101)["report"]
+
+
+def test_only_one_run_at_a_time():
+    api = Api(connect=None)
+    api._busy.acquire()
+    assert api.sweep_bands(["40m", "20m"], 101) == {"ok": False, "error": "A sweep is already running"}
+
+
+def test_sweep_bands_and_stop_are_refused_when_the_window_has_left_the_page():
+    opened = []
+    api = Api(connect=lambda port: opened.append(port))
+    api._current_url = lambda: "https://example.com/"
+    assert "Only Dipstick's own page" in api.sweep_bands(["40m", "20m"], 101)["error"]
+    assert "Only Dipstick's own page" in api.stop_bands()["error"]
+    assert opened == []

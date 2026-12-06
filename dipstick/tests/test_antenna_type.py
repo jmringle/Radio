@@ -57,7 +57,7 @@ def test_efhw_on_a_harmonic_with_a_gentle_slope_says_the_harmonic_words():
 
 
 def test_efhw_below_its_main_band_is_not_expected_to_match():
-    tune, _ = tune_detail(7_150_000, kind="efhw", main_band="20m")
+    tune, _ = tune_detail(7_150_000, kind="efhw", main_band="20m", r=400)
     assert "below its main band (20m)" in tune and "Shorten" not in tune and "No trim needed" not in tune
 
 
@@ -195,3 +195,18 @@ def test_the_estimate_says_where_it_came_from():
     assert "  Assuming it's resonant in the middle of 40m, the band it was cut for." in tune
     tune, _ = tune_detail(32_000_000, half_width=8_000_000, kind="efhw", main_band="40m", length_m=66 * FT, **TEN)
     assert "  From its type and the length you gave." in tune
+
+
+# --- a match where an end-fed can't match (2026-12-06): the user's 40 m EFHW read 1.72 on 160 m -------
+
+def test_a_low_swr_below_an_efhws_main_band_is_called_suspicious():
+    tune, _ = tune_detail(1_900_000, half_width=400_000, start=1_800_000, stop=2_000_000, band="160m",
+                          kind="efhw", main_band="40m")
+    assert "160m reads SWR 1.00, but an end-fed cut for 40m can't match here" in tune
+    assert "usually means the power is going into loss" in tune and "1. The coax" in tune
+
+
+def test_a_high_swr_below_the_main_band_is_just_not_expected():
+    tune, _ = tune_detail(1_900_000, half_width=400_000, start=1_800_000, stop=2_000_000, band="160m",
+                          kind="efhw", main_band="40m", r=400)  # SWR 8
+    assert "isn't expected to match" in tune and "can't match here" not in tune

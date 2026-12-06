@@ -37,8 +37,12 @@
   </header>
   <section id="antenna-panel" role="tabpanel" aria-labelledby="tab-antenna">
     <form id="controls">
-      <label for="band">Band</label> <select id="band"></select>
-      <label for="target">Target (MHz, optional)</label> <input id="target" inputmode="decimal" placeholder="e.g. 7.074" autocomplete="off">
+      <span id="one-band"><label for="band">Band</label> <select id="band"></select>
+      <label for="target">Target (MHz, optional)</label> <input id="target" inputmode="decimal" placeholder="e.g. 7.074" autocomplete="off"></span>
+      <!-- Several bands, one scan each, each inside its band (docs/plans/multiband-and-compare.md). -->
+      <label><input id="multi" type="checkbox"> More than one band</label>
+      <fieldset id="bands" hidden><legend>Bands</legend><span id="band-boxes"></span>
+        <button id="all-hf" type="button">All HF</button></fieldset>
       <!-- For the trim in inches; left empty, Python estimates it for a half-wave wire. -->
       <label for="antenna-length">Antenna length (optional)</label> <input id="antenna-length" placeholder="e.g. 66ft or 20.1 m" autocomplete="off">
       <!-- For trim advice that fits the antenna, and where it should be resonant (antenna.py). -->
@@ -49,6 +53,7 @@
       <span id="main-band-field" hidden><label for="main-band">Main band</label> <select id="main-band"></select></span>
       <button id="sweep" type="submit" disabled>Sweep</button>  <!-- enabled once Python is reachable -->
       <button id="live" type="button" disabled>Live (repeat)</button>  <!-- sweeps again and again; becomes Stop -->
+      <button id="stop-bands" type="button" hidden>Stop</button>  <!-- during a several-band run: stops after the band being swept -->
     </form>
   </section>
   <section id="cable-panel" role="tabpanel" aria-labelledby="tab-cable" hidden>

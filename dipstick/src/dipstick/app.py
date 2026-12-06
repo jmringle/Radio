@@ -19,7 +19,7 @@ from pathlib import Path
 from dipstick import balun
 from dipstick.bands import BANDS, band_range
 from dipstick.device import USB_ID, DeviceError, NanoVNA, device_name, find_port, nanovna_ports, original_firmware_hint
-from dipstick.measure import (band_for_target, measure_band, measure_cable, measure_choke, measure_loss,
+from dipstick.measure import (band_for_target, measure_band, measure_bands, measure_cable, measure_choke, measure_loss,
                               measure_transformer, shown)
 from dipstick.plots import smith_svg, swr_svg
 from dipstick.quiz import antenna_questions, cable_questions
@@ -101,6 +101,7 @@ class Api:
         self._connect = (lambda port: connect_nanovna(port, ports, self._approved())) \
             if connect is connect_nanovna else connect
         self._busy = threading.Lock()
+        self._stop = threading.Event()  # Stop pressed during a several-band run
         self._calibration = None  # (band, the next step, both_ports) between calibration steps
         self._current_url = None  # the window's address, set by _open_window; checked before the NanoVNA
         self._cal_unfinished = False  # `cal reset` sent and `cal done` not yet: the NanoVNA's memory holds no calibration
@@ -186,6 +187,34 @@ class Api:
                     "smith_svg": smith_svg(measured.readings, standalone=False),
                     "quiz": _quiz(antenna_questions(measured.summary))}
         return self._one_at_a_time(measure)
+
+    def sweep_bands(self, bands, points, antenna_length=None, antenna_type=None, main_band=None) -> dict:
+        """Measure several bands, one scan each; answers {"ok": True, report, detail, swr_svg, smith_svg, quiz}
+        or {"ok": False, error}. `report` is the summary and each band's Tune section, `detail` each band's
+        More detail, `swr_svg` one plot per band. No Smith charts or questions: one per band is too many
+        to read (a judgement, 2026-12-06). A stop or unplug partway still answers the bands done."""
+        def measure():
+            if isinstance(bands, list) and len(bands) < 2:
+                raise ValueError("Choose at least two bands (or untick More than one band)")
+            self._stop.clear()
+            calibrated = self._calibrated_band if self._calibrated_band not in (None, WIDE) else None
+            run = measure_bands(bands, _points(points), self._connect, calibrated_band=calibrated,
+                                antenna_length=antenna_length, names=_FIELDS, antenna_type=antenna_type,
+                                main_band=main_band, should_stop=self._stop.is_set)
+            rule = "\n" + "=" * 60 + "\n"
+            return {"report": run.summary + "".join(rule + m.tune for m in run.measured),
+                    "detail": "".join(f"{rule}{m.band}\n{m.detail}" for m in run.measured).lstrip("\n"),
+                    "swr_svg": "".join(swr_svg(m.readings, m.band, standalone=False, target_hz=m.target_hz)
+                                       for m in run.measured),
+                    "smith_svg": "", "quiz": []}
+        return self._one_at_a_time(measure)
+
+    def stop_bands(self) -> dict:
+        """Stop a several-band run after the band being swept (never halfway: its settings go back first)."""
+        if refusal := self._left_page():
+            return refusal
+        self._stop.set()
+        return {"ok": True}
 
     def cable(self, no_antenna, vf, length, max_length) -> dict:
         """Check a coax cable (a wide sweep: only when no_antenna is exactly true); answers

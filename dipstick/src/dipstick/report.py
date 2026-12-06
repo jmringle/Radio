@@ -62,6 +62,60 @@ def report_parts(s: Summary, band: str, calibrated: bool = False, length_m: floa
     return _text(tune), _text(detail)
 
 
+SUSPICIOUS = "suspiciously low below its main band"
+
+
+def bands_summary(results: list[tuple[str, Summary]], total: int, failed: tuple[str, str] | None = None,
+                  uncalibrated: int = 0, antenna: Antenna = Antenna()) -> str:
+    """The multi-band summary: the answer in words, then one line per band (docs/plans/multiband-and-compare.md).
+    Each band is rated by its best SWR, in the same tuner words as a band report."""
+    groups: dict[str, list[str]] = {}
+    for band, s in results:
+        groups.setdefault(_rated(band, s, antenna), []).append(band)
+    best_first = sorted(groups.items(), key=lambda g: min((s.best.swr for b, s in results if b in g[1])))
+    answer = "; ".join(f"{words} on {_and(bands)}" for words, bands in best_first)
+    count = (f"{len(results)} of {total} bands measured (stopped at {failed[0]})" if failed
+             else f"{len(results)} bands")
+    lines = [f"{count}: {answer}.", "", f"{'Band':<6} {'Best match':<11} {'SWR':>5}  {'2:1 bandwidth':<26} Tuner"]
+    for band, s in results:
+        if s.nothing_connected:
+            lines.append(f"{band:<6} nothing connected (SWR over 10 everywhere)")
+            continue
+        rated = _rated(band, s, antenna)
+        lines.append(f"{band:<6} {_mhz(s.best.hz) + ' MHz':<11} {_swr(s.best.swr):>5}  {_span(s):<26} "
+                     f"{'suspiciously low: check for loss' if rated == SUSPICIOUS else rated}")
+    if failed:
+        lines += ["", f"Stopped at {failed[0]}: {failed[1]}"]
+    if uncalibrated:
+        lines += ["", f"Calibration: the NanoVNA's current one for {'all ' if uncalibrated == len(results) else ''}"
+                      f"{uncalibrated} {'band' if uncalibrated == 1 else 'bands'}{'' if uncalibrated == len(results) else f' of {len(results)}'}. "
+                      "It holds one calibration range,", "  so recalibrate for a band to check it closely."]
+    return _text(lines)
+
+
+def _rated(band: str, s: Summary, antenna: Antenna) -> str:
+    """A band's words in the summary: its tuner need, unless that would praise a match that can't be."""
+    if s.nothing_connected:
+        return "nothing connected"
+    if antenna.role(band) == "below" and shown(s.best.swr) <= BUILT_IN:
+        return SUSPICIOUS
+    return tuner_need(s.best.swr, band)
+
+
+def _span(s: Summary) -> str:
+    """The 2:1 range, short, for the summary table."""
+    if s.two_to_one is None:
+        return "none"
+    if s.two_to_one_reaches_low and s.two_to_one_reaches_high:
+        return "the whole band"
+    low, high = s.two_to_one
+    return f"{_mhz(low)}-{_mhz(high)} ({(high - low) / 1000:.0f} kHz)"
+
+
+def _and(items: list[str]) -> str:
+    return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1]
+
+
 def _text(lines: list[str]) -> str:
     return "\n".join(lines) + "\n"
 
@@ -195,6 +249,10 @@ def _trim(s: Summary, length_m: float | None = None, length_name: str = "--anten
     target = _mhz(s.target_hz)
     role = antenna.role(band)
     if role == "below":
+        if shown(s.best.swr) <= BUILT_IN:  # a match where it can't match: loss, not a good antenna
+            return [f"{band} reads SWR {_swr(s.best.swr)}, but an end-fed cut for {antenna.main_band} can't match here.",
+                    "  Low SWR where an antenna can't match usually means the power is going into loss (a hot or",
+                    "  saturated transformer, a lossy coax, a bad connection), not into the wire.", *_checklist()], []
         return [f"{band} is below its main band ({antenna.main_band}): an end-fed half-wave isn't expected to match",
                 "  below the band it was cut for."], []
     harmonic = [f"{band} is a higher band for an end-fed cut for {antenna.main_band}: trim it only on "

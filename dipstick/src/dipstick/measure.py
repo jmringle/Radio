@@ -12,10 +12,11 @@ from decimal import Decimal
 from dipstick.analysis import Summary, summarize
 from dipstick import balun
 from dipstick.antenna import check as check_antenna
-from dipstick.bands import band_containing, band_range
+from dipstick.bands import BANDS, band_containing, band_range
+from dipstick.device import DeviceError
 from dipstick.cable import MAX_LENGTH_M, CableResult, analyze, sweep_for
 from dipstick.plots import smith_svg, swr_svg
-from dipstick.report import FOOT, cable_report, choke_report, loss_report, report_parts, transformer_report
+from dipstick.report import FOOT, bands_summary, cable_report, choke_report, loss_report, report_parts, transformer_report
 from dipstick.s11 import Z0, Reading
 from dipstick.scan import MAX_POINTS, calibration_status, scan, scan_s21, thru_calibrated
 
@@ -73,9 +74,7 @@ def measure_band(band: str, target: str | None, points: int, connect, port: str 
     `antenna_type`, `main_band`: what kind of antenna it is (optional; see antenna.py)."""
     start, stop, target_hz = check_band(band, target, points)
     name = names["antenna_length"]
-    length_m = _given(antenna_length, name)
-    length_m = None if length_m is None else _length(length_m, name, MAX_ANTENNA_M)
-    antenna = check_antenna(antenna_type, main_band, length_m, names)
+    length_m, antenna = _antenna_inputs(antenna_length, antenna_type, main_band, names)
     nano = connect(port)
     try:
         readings = scan(nano, start, stop, points)
@@ -86,6 +85,76 @@ def measure_band(band: str, target: str | None, points: int, connect, port: str 
                                 antenna=antenna)
     return BandMeasurement(band, readings, target_hz, summary, tune + "\n" + detail, tune, detail,
                            swr_svg(readings, band, target_hz=target_hz), smith_svg(readings))
+
+
+def _antenna_inputs(antenna_length, antenna_type, main_band, names: dict[str, str]):
+    """The antenna's length in meters (or None) and its type, or ValueError saying what's wrong."""
+    name = names["antenna_length"]
+    length_m = _given(antenna_length, name)
+    length_m = None if length_m is None else _length(length_m, name, MAX_ANTENNA_M)
+    return length_m, check_antenna(antenna_type, main_band, length_m, names)
+
+
+HF = ("160m", "80m", "40m", "30m", "20m", "17m", "15m", "12m", "10m")  # `hf`: 60 m is channels, not a band
+SECONDS_PER_BAND = 1.5  # about, on the user's NanoVNA-H at 101 points
+
+
+def check_bands(bands) -> list[str]:
+    """The bands to sweep, in order, from what was given (several band names, or `hf` alone), or
+    ValueError saying what's wrong. One band, or one frequency, is the single-band run's business."""
+    if not isinstance(bands, list) or not all(isinstance(b, str) for b in bands):
+        raise ValueError("Bands must be a list of band names")
+    if "hf" in bands:
+        if bands != ["hf"]:
+            raise ValueError("Give hf alone (it's every HF band), or list the bands you want")
+        return list(HF)
+    seen = set()
+    for band in bands:
+        if band not in BANDS:
+            if _MHZ.fullmatch(band):
+                raise ValueError("Give bands or one frequency, not both")
+            raise ValueError(f"{shown(band)} isn't a band; choose from {', '.join(BANDS)}, or hf")
+        if band in seen:
+            raise ValueError(f"{band} is given twice")
+        seen.add(band)
+    return bands
+
+
+@dataclass(frozen=True)
+class BandsMeasurement:
+    measured: list[BandMeasurement]  # in the order swept
+    failed: tuple[str, str] | None  # (band, what went wrong) if the run stopped partway
+    summary: str  # one line per band, before the bands' own reports
+
+
+def measure_bands(bands: list[str], points: int, connect, port: str | None = None, calibrated_band: str | None = None,
+                  antenna_length: str | None = None, names: dict[str, str] = COMMAND_NAMES,
+                  antenna_type=None, main_band=None, should_stop=lambda: False) -> BandsMeasurement:
+    """Several one-band scans, each inside its band, with the NanoVNA's settings put back after each.
+    Everything is checked before connecting. A failure partway keeps the bands already measured (and
+    stops there); a failure on the first band is raised, as for one band. `should_stop` is asked
+    between bands (the app's Stop), so a band is never cut off halfway."""
+    bands = check_bands(bands)
+    for band in bands:
+        check_band(band, None, points)
+    _, antenna = _antenna_inputs(antenna_length, antenna_type, main_band, names)
+    measured, failed = [], None
+    for band in bands:
+        if measured and should_stop():
+            failed = (band, "you pressed Stop")
+            break
+        try:
+            measured.append(measure_band(band, None, points, connect, port, calibrated=band == calibrated_band,
+                                         antenna_length=antenna_length, names=names,
+                                         antenna_type=antenna_type, main_band=main_band))
+        except DeviceError as error:
+            if not measured:
+                raise
+            failed = (band, str(error))
+            break
+    summary = bands_summary([(m.band, m.summary) for m in measured], len(bands), failed,
+                            uncalibrated=sum(m.band != calibrated_band for m in measured), antenna=antenna)
+    return BandsMeasurement(measured, failed, summary)
 
 
 @dataclass(frozen=True)

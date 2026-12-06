@@ -25,6 +25,14 @@ function ready() {
       select.append(option);
     }
     select.value = "";  // or type a target: Python works out its band
+    $("band-boxes").replaceChildren(...bands.map((band) => {
+      const label = document.createElement("label");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = band;
+      label.append(box, ` ${band}`);
+      return label;
+    }));
     const main = $("main-band");  // an end-fed's band, the one it was cut for
     main.append(...[...select.options].map((option) => option.cloneNode(true)));
     main.options[0].textContent = "Choose";
@@ -34,7 +42,8 @@ function ready() {
     wide.textContent = "HF wide, 1.8 to 54 MHz (Balun tab)";
     $("cal-band").append(wide);
     $("cal-band").value = "";
-    $("sweep").disabled = $("live").disabled = false;  // only now can a sweep reach Python
+    $("sweep").disabled = false;  // only now can a sweep reach Python
+    $("live").disabled = $("multi").checked;  // ticked before Python was ready: Live stays off
     pythonReady = true;
     allowCableCheck();
     allowBalunCheck();
@@ -129,7 +138,46 @@ const sweepOnce = () => ask(() => window.pywebview.api.sweep($("band").value, $(
 $("antenna-type").addEventListener("change", () => { $("main-band-field").hidden = !endFed(); });
 
 function lock(locked) {
-  for (const id of ["band", "target", "antenna-length", "antenna-type", "main-band", "sweep"]) $(id).disabled = locked;
+  for (const id of ["band", "target", "antenna-length", "antenna-type", "main-band", "sweep", "multi", "all-hf"]) {
+    $(id).disabled = locked;
+  }
+  for (const box of bandBoxes()) box.disabled = locked;
+}
+
+// --- several bands in one run: Python sweeps them one at a time and stops between bands on Stop ---
+const HF_BANDS = ["160m", "80m", "40m", "30m", "20m", "17m", "15m", "12m", "10m"];  // as measure.HF
+const SECONDS_PER_BAND = 1.5;  // as measure.SECONDS_PER_BAND
+const bandBoxes = () => [...$("band-boxes").querySelectorAll("input")];
+
+$("multi").addEventListener("change", () => {
+  const on = $("multi").checked;
+  $("one-band").hidden = on;
+  $("bands").hidden = !on;
+  $("live").disabled = on;  // a pass over several bands is too slow to watch a dip move
+});
+$("all-hf").addEventListener("click", () => {
+  for (const box of bandBoxes()) box.checked = HF_BANDS.includes(box.value);
+});
+$("stop-bands").addEventListener("click", () => {
+  $("stop-bands").textContent = "Stopping…";
+  $("stop-bands").disabled = true;
+  window.pywebview.api.stop_bands();
+});
+
+async function sweepBands() {
+  const bands = bandBoxes().filter((box) => box.checked).map((box) => box.value);
+  lock(true);
+  running(true);
+  $("stop-bands").textContent = "Stop";
+  $("stop-bands").disabled = false;
+  $("stop-bands").hidden = false;
+  $("status").textContent = `Sweeping ${bands.length} bands, about ${Math.ceil(bands.length * SECONDS_PER_BAND)} s…`;
+  await ask(() => window.pywebview.api.sweep_bands(bands, POINTS, $("antenna-length").value, $("antenna-type").value,
+                                                   endFed() ? $("main-band").value : ""));
+  $("stop-bands").hidden = true;
+  lock(false);
+  running(false);
+  $("status").textContent = "";
 }
 
 // One NanoVNA: while anything sweeps, the other tab can't be opened. Partway through a calibration
@@ -231,6 +279,7 @@ $("detail").addEventListener("toggle", async () => {
 
 $("controls").addEventListener("submit", async (event) => {
   event.preventDefault();
+  if ($("multi").checked) return sweepBands();
   // A disabled submit button also blocks Enter in the target field, so one sweep runs at a time.
   $("sweep").disabled = $("live").disabled = true;
   running(true);
