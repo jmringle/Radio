@@ -19,6 +19,12 @@ THREE_TO_ONE = 3.0  # what most radios' built-in tuners reach (see report.py's t
 FLAT_RATIO = 1.25
 
 
+def shown(swr: float) -> float:
+    """SWR as the report shows it (2 decimals), for comparing against a limit: 3.0005 shows as
+    3.00, so it must count as within 3:1, not over it."""
+    return round(swr, 2)
+
+
 @dataclass(frozen=True)
 class Summary:
     low: Reading  # the first reading (the band's low edge)
@@ -58,7 +64,7 @@ def summarize(readings: list[Reading], target_hz: int) -> Summary:
     three, three_low, three_high = (None, False, False) if nothing else _around(readings, best, THREE_TO_ONE)
     trim = None if nothing else (best.hz / target_hz - 1) * 100
     worst = max(readings, key=lambda r: r.swr)
-    flat = not nothing and best.swr > TWO_TO_ONE and worst.swr < best.swr * FLAT_RATIO
+    flat = not nothing and shown(best.swr) > TWO_TO_ONE and worst.swr < best.swr * FLAT_RATIO
     return Summary(low, middle, high, best, edge, two_to_one, reaches_low, reaches_high,
                    _zero_reactance(readings), target_hz, trim, nothing, worst, flat, len(readings),
                    min(readings, key=lambda r: abs(r.hz - target_hz)), three, three_low, three_high)
@@ -69,7 +75,7 @@ def spans(readings: list[Reading], limit: float) -> list[tuple[float, float]]:
     two readings are interpolated; a stretch that starts or ends at the sweep's edge ends exactly there."""
     found, start = [], None
     for i, r in enumerate(readings):
-        inside = r.swr <= limit
+        inside = shown(r.swr) <= limit
         if inside and start is None:
             start = r.hz if i == 0 else _crossing(r, readings[i - 1], limit)
         elif not inside and start is not None:
@@ -92,7 +98,8 @@ def _crossing(inside: Reading, outside: Reading, limit: float) -> float:
     """Where SWR passes `limit` between a reading at or under it and its neighbor over it (straight line)."""
     if math.isinf(outside.swr):
         return inside.hz  # can't draw a line to infinity; the last good point is the safe answer
-    fraction = (limit - inside.swr) / (outside.swr - inside.swr)
+    # At least 0: an inside reading can be a hair over `limit` (3.0005 shows as 3.00, so it's inside).
+    fraction = max(0.0, (limit - inside.swr) / (outside.swr - inside.swr))
     return inside.hz + fraction * (outside.hz - inside.hz)
 
 

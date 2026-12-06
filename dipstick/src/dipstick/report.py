@@ -1,6 +1,6 @@
 """A band report in plain words: every number comes with what it means."""
 
-from dipstick.analysis import TWO_TO_ONE, Summary
+from dipstick.analysis import TWO_TO_ONE, Summary, shown
 from dipstick.bands import BANDS
 from dipstick.balun import (DEEPEST_DB, GOOD_OHMS, MATCHED, PLENTY_OHMS, POINTS, SHALLOWEST_DB, START_HZ, STOP_HZ,
                             WEAK_OHMS, ChokeResult, LossResult, TransformerResult)
@@ -76,6 +76,7 @@ _VHF_UP_HZ = 54_000_000  # above 6 m: VHF and UHF radios rarely have a tuner (a 
 
 def tuner_need(swr: float, band: str) -> str:
     """What it takes to use this SWR, in the same words everywhere a band is rated."""
+    swr = shown(swr)
     if swr <= TWO_TO_ONE:
         return "no tuner needed"
     if _vhf_up(band):
@@ -172,7 +173,8 @@ def _trim(s: Summary, length_m: float | None = None, length_name: str = "--anten
         return [f"No clear dip: SWR stays between {_swr(s.best.swr)} and {_swr(s.worst.swr)} across the band, so there's",
                 "  no best match to move, and trimming won't fix it. The antenna is probably resonant well outside",
                 "  this band (made for another band, or a multiband antenna that needs a tuner here), or something",
-                "  is missing or wrong: a counterpoise or ground an antenna needs, a bad connector, or a lossy cable."], []
+                "  is missing or wrong: a counterpoise or ground an antenna needs, a bad connector, or a lossy cable.",
+                *_checklist()], []
     explain = ["  This assumes an antenna you can trim (a wire dipole or end-fed, or an adjustable whip): its",
                "  best-match frequency moves the opposite way to its length, so longer goes lower. Trim a little at",
                "  a time and measure again; the percent is of the whole antenna's length.",
@@ -188,14 +190,37 @@ def _trim(s: Summary, length_m: float | None = None, length_name: str = "--anten
             ["  dipstick doesn't sweep outside the band with an antenna connected, so it can't see how far:",
              "  that's why it says \"at least\".", *explain]
     if abs(s.trim_percent) < NO_TRIM_PERCENT:
-        return [f"No trim needed: the best match is within {NO_TRIM_PERCENT}% of {target} MHz."], []
+        return [f"No trim needed: the best match is within {NO_TRIM_PERCENT}% of {target} MHz.", *_shallow(s)], []
     verb = "Lengthen" if s.trim_percent > 0 else "Shorten"
     amount, source = _how_much(s, length_m, length_name, "about")
     return [f"{verb} the antenna about {abs(s.trim_percent):.1f}% ({amount}) to move the best match to {target} MHz.",
-            source], explain
+            source, *_shallow(s)], explain
+
+
+def _shallow(s: Summary) -> list[str]:
+    """A dip whose floor is above 2:1. Trimming moves a dip up or down the band but doesn't change how
+    deep it goes: that's set by the antenna's resistance at resonance, which should be near 50 ohms."""
+    if shown(s.best.swr) <= TWO_TO_ONE:
+        return []
+    return [f"The dip only gets down to SWR {_swr(s.best.swr)}: trimming moves it but won't make it deeper.",
+            "  At its best match the antenna's resistance is still far from your coax's 50 ohms, so look at",
+            "  the parts between the coax and the wire.", *_checklist()]
+
+
+def _checklist() -> list[str]:
+    """What to check when the match is poor, in order: each step is a test, and the coax comes first
+    because a bad coax or adapter makes every antenna look bad (2026-12-05)."""
+    return ["Check, in order:",
+            "1. The coax: put the NanoVNA's 50-ohm calibration load on the far end of the coax (with an adapter)",
+            "  and sweep. If that isn't close to 1:1, the coax, an adapter or the calibration is the problem, not",
+            "  the antenna. The app's Cable tab measures the coax's loss (a lossy coax flattens the dip).",
+            "2. The balun or transformer (an end-fed's 49:1 too): check its connections, then test it in the",
+            "  app's Balun tab.",
+            "3. The counterpoise or ground, for an end-fed or vertical: one that's missing or too short can raise SWR."]
 
 
 def _rating(swr: float, band: str) -> str:
+    swr = shown(swr)
     if swr <= 1.5:
         return "excellent"
     if swr <= TWO_TO_ONE:

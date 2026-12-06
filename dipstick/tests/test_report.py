@@ -293,3 +293,58 @@ def test_the_hint_names_the_apps_field_when_asked():
 def test_no_trim_needed_and_flat_have_no_inches():
     assert " in /" not in parts(7_150_000)[0]
     assert " in /" not in parts(7_150_000, half_width=5_000_000, r=250)[0]
+
+
+# --- a dip whose floor is above 2:1 (2026-12-05): trimming moves a dip but can't make it deeper ----
+# What to check comes in order, each step a test dipstick can run, starting with the coax.
+
+def test_a_shallow_dip_says_trimming_wont_make_it_deeper():
+    tune, _ = parts(7_051_000, half_width=20_000, r=130)  # best SWR 2.60 at 7.051, climbing far higher
+    assert "Shorten the antenna about 1.4%" in tune  # trimming still moves the dip to the target
+    assert "The dip only gets down to SWR 2.60: trimming moves it but won't make it deeper." in tune
+    assert tune.index("Shorten the antenna") < tune.index("The dip only gets down to")
+
+
+def test_a_shallow_dip_on_target_still_gets_the_checklist():
+    tune, _ = parts(7_150_000, half_width=20_000, r=150)  # best SWR 3.00, right on target
+    assert "No trim needed" in tune and "The dip only gets down to SWR 3.00" in tune
+
+
+def test_the_checklist_starts_with_the_coax_then_the_feedpoint():
+    tune, _ = parts(7_150_000, half_width=20_000, r=150)
+    coax, feed, ground = tune.index("1. The coax"), tune.index("2. The balun"), tune.index("3. The counterpoise")
+    assert coax < feed < ground
+    assert "50-ohm calibration load on the far end of the coax" in tune and "Cable tab" in tune
+    assert "Balun tab" in tune
+
+
+def test_a_flat_curve_gets_the_same_checklist():
+    tune, _ = parts(7_150_000, half_width=5_000_000, r=250)
+    assert "No clear dip" in tune and "1. The coax" in tune and "2. The balun" in tune
+    assert "The dip only gets down to" not in tune  # there's no dip to talk about
+
+
+def test_a_floor_of_exactly_two_gets_no_checklist():
+    tune, _ = parts(7_150_000, half_width=20_000, r=100)  # SWR 2.00 at resonance: the boundary
+    assert "1. The coax" not in tune and "The dip only gets down to" not in tune
+
+
+def test_good_dips_and_edges_get_no_checklist():
+    assert "1. The coax" not in parts(7_051_000)[0]  # SWR 1.0
+    assert "1. The coax" not in parts(6_900_000, half_width=200_000)[0]  # best at the edge: unchanged for now
+
+
+# --- rounding (2026-12-05): SWR is compared as shown, to 2 decimals, so "3.00" is never over 3:1 ----
+
+def test_a_shown_three_is_within_built_in_tuners():
+    tune, _ = parts(7_100_000, half_width=20_000, r=150)  # best SWR 3.0005, shown as 3.00
+    assert "best match SWR 3.00 at 7.099 MHz (high: within most built-in tuners)" in tune
+    assert "3:1 bandwidth (most built-in tuners): none" not in tune
+
+
+@pytest.mark.parametrize("swr, need", [(2.004, "no tuner needed"), (2.006, "within most built-in tuners"),
+                                       (3.004, "within most built-in tuners"), (3.006, "needs a wide-range external tuner"),
+                                       (8.004, "needs a wide-range external tuner"),
+                                       (8.006, "beyond most tuners: check the antenna, coax and connectors")])
+def test_tuner_need_compares_swr_as_shown(swr, need):
+    assert tuner_need(swr, "40m") == need
