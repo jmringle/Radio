@@ -1618,3 +1618,90 @@ def test_a_cable_check_shows_the_echo_plot_and_switching_tabs_clears_it(app: Pag
     expect(app.locator("#swr svg.test-echoes")).to_have_count(1)
     app.get_by_role("tab", name="Antenna").click()
     expect(app.locator("#swr svg")).to_have_count(0)
+
+
+# --- a disconnect forgets what the NanoVNA was calibrated for (2026-12-06) ---------------------------
+GONE = 'window.__nanovna = {connected: false, text: "No NanoVNA found. Is it plugged in and switched on?"}'
+BACK = 'window.__nanovna = {connected: true, text: "NanoVNA connected (/dev/cu.usbmodem401)"}'
+RESET_NOTE = "Set back to Not set: the NanoVNA was disconnected"
+
+
+def test_a_disconnect_sets_calibrated_for_back_to_not_set_and_says_why(app: Page):
+    expect(app.get_by_role("status", name="NanoVNA")).to_have_text(re.compile("connected"))
+    app.get_by_label(CAL_FOR).select_option("40m")
+    app.evaluate(GONE)
+    expect(app.get_by_label(CAL_FOR)).to_have_value("")  # within a poll or two
+    expect(app.locator("#cal-for-note")).to_contain_text(RESET_NOTE)
+    app.evaluate(BACK)  # back again: still not set, the person says what it's calibrated for now
+    expect(app.get_by_role("status", name="NanoVNA")).to_have_text(re.compile("connected"))
+    expect(app.get_by_label(CAL_FOR)).to_have_value("")
+
+
+def test_choosing_again_clears_the_reset_note(app: Page):
+    app.get_by_label(CAL_FOR).select_option("40m")
+    app.evaluate(GONE)
+    expect(app.locator("#cal-for-note")).to_contain_text(RESET_NOTE)
+    app.evaluate(BACK)
+    app.get_by_label(CAL_FOR).select_option("20m")
+    expect(app.locator("#cal-for-note")).to_be_empty()
+
+
+def test_with_nothing_set_a_disconnect_adds_no_note(app: Page):
+    expect(app.get_by_role("status", name="NanoVNA")).to_have_text(re.compile("connected"))
+    app.evaluate(GONE)
+    expect(app.get_by_role("status", name="NanoVNA")).to_have_text(re.compile("No NanoVNA"))
+    expect(app.locator("#cal-for-note")).to_be_empty()
+
+
+def test_never_connected_at_the_start_isnt_a_disconnect(page: Page):
+    open_with(page, MISSING)
+    expect(page.get_by_role("status", name="NanoVNA")).to_have_text(re.compile("No NanoVNA"))
+    page.get_by_label(CAL_FOR).select_option("40m")
+    page.wait_for_timeout(2500)  # a poll later: still missing, never connected, so nothing to forget
+    expect(page.get_by_label(CAL_FOR)).to_have_value("40m")
+
+
+# --- coax type fills the velocity factor (2026-12-06; typical values from makers' data sheets) -------
+COAX = "Coax type"
+
+
+@pytest.mark.parametrize("coax, vf", [("RG-316 (0.69)", "0.69"), ("RG-58, solid (0.66)", "0.66"),
+                                      ("RG-8X, foam (0.82)", "0.82"), ("RG-213 (0.66)", "0.66"),
+                                      ("LMR-400 (0.85)", "0.85")])
+def test_choosing_a_coax_type_fills_in_its_typical_velocity_factor(app: Page, coax, vf):
+    cable_tab(app)
+    app.get_by_label(COAX).select_option(label=coax)
+    expect(app.get_by_label("Velocity factor")).to_have_value(vf)
+
+
+def test_the_coax_list_starts_on_other_and_leaves_the_field_alone(app: Page):
+    cable_tab(app)
+    expect(app.get_by_label(COAX)).to_have_value("")
+    expect(app.get_by_label("Velocity factor")).to_have_value("")
+
+
+def test_typing_another_velocity_factor_sets_the_list_back_to_other(app: Page):
+    cable_tab(app)
+    app.get_by_label(COAX).select_option(label="RG-316 (0.69)")
+    app.get_by_label("Velocity factor").fill("0.70")  # from the person's own data sheet
+    expect(app.get_by_label(COAX)).to_have_value("")
+
+
+def test_the_filled_value_goes_to_the_cable_check(app: Page):
+    cable_tab(app)
+    app.get_by_label(COAX).select_option(label="RG-316 (0.69)")
+    app.locator("#cable-panel").get_by_label("No antenna connected").check()
+    app.get_by_role("button", name="Check cable").click()
+    expect(app.locator("#report")).to_contain_text("Far end: open")
+    assert app.evaluate("window.__cableCalls")[0][1] == "0.69"
+
+
+def test_the_coax_list_is_locked_during_a_check(app: Page):
+    app.evaluate("window.__hold = true")
+    cable_tab(app)
+    app.get_by_label("Velocity factor").fill("0.66")
+    app.locator("#cable-panel").get_by_label("No antenna connected").check()
+    app.get_by_role("button", name="Check cable").click()
+    expect(app.get_by_label(COAX)).to_be_disabled()
+    app.evaluate("window.__release()")
+    expect(app.get_by_label(COAX)).to_be_enabled()

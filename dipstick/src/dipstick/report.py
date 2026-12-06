@@ -232,8 +232,13 @@ def _reactance(s: Summary) -> list[str]:
                "  antenna itself is resonant. Trim by SWR, not by this."]
     if not s.zero_reactance:
         return ["For the curious, impedance:", f"No point in the band has X = 0 (at {_mhz(s.middle.hz)} MHz: {_impedance(s.middle)})."] + explain
-    return ["For the curious, impedance:", f"X = 0 at {', '.join(_mhz(hz) for hz in s.zero_reactance)} MHz "
-            f"(at the best match: {_impedance(s.best)})"] + explain
+    zeros = s.zero_reactance
+    where = (f"{', '.join(_mhz(hz) for hz in zeros)} MHz" if len(zeros) <= MOST_ZEROS else  # many: X hovers near 0
+             f"{len(zeros)} points from {_mhz(zeros[0])} to {_mhz(zeros[-1])} MHz (X stays near 0 there)")
+    return ["For the curious, impedance:", f"X = 0 at {where} (at the best match: {_impedance(s.best)})"] + explain
+
+
+MOST_ZEROS = 5  # more X = 0 crossings than this are summed up, not listed
 
 
 HALF_WAVE_FEET_MHZ = 468  # a half-wave wire is about 468 / MHz feet long: the usual rule of thumb
@@ -285,7 +290,7 @@ def _trim(s: Summary, length_m: float | None = None, length_name: str = "--anten
         if shown(s.best.swr) <= BUILT_IN:  # a match where it can't match: loss, not a good antenna
             return [f"{band} reads SWR {_swr(s.best.swr)}, but an end-fed cut for {antenna.main_band} can't match here.",
                     "  Low SWR where an antenna can't match usually means the power is going into loss (a hot or",
-                    "  saturated transformer, a lossy coax, a bad connection), not into the wire.", *_checklist()], []
+                    "  saturated transformer, a lossy coax, a bad connection), not into the wire.", *_checklist(antenna.kind)], []
         return [f"{band} is below its main band ({antenna.main_band}): an end-fed half-wave isn't expected to match",
                 "  below the band it was cut for."], []
     harmonic = [f"{band} is a higher band for an end-fed cut for {antenna.main_band}: trim it only on "
@@ -295,7 +300,7 @@ def _trim(s: Summary, length_m: float | None = None, length_name: str = "--anten
                 "  no best match to move, and trimming won't fix it. The antenna is probably resonant well outside",
                 "  this band (made for another band, or a multiband antenna that needs a tuner here), or something",
                 "  is missing or wrong: a counterpoise or ground an antenna needs, a bad connector, or a lossy cable.",
-                *harmonic, *_checklist()], []
+                *harmonic, *_checklist(antenna.kind)], []
     if s.level:
         return [f"No trim needed: SWR stays between {_swr(s.best.swr)} and {_swr(s.worst.swr)} across the band.",
                 *harmonic], []
@@ -314,7 +319,7 @@ def _trim(s: Summary, length_m: float | None = None, length_name: str = "--anten
                 f"  can't tell how far away the best match is: no trim amount. The best match is probably {where} the band.",
                 *why], []
     if harmonic:
-        return [*harmonic, *_shallow(s)], []
+        return [*harmonic, *_shallow(s, antenna.kind)], []
     if s.best_at_edge:
         where, fix = ("below", "too long") if s.best_at_edge == "low" else ("above", "too short")
         verb = "Shorten" if s.best_at_edge == "low" else "Lengthen"
@@ -325,11 +330,11 @@ def _trim(s: Summary, length_m: float | None = None, length_name: str = "--anten
             ["  dipstick doesn't sweep outside the band with an antenna connected, so it can't see how far:",
              "  that's why it says \"at least\".", *explain]
     if abs(s.trim_percent) < NO_TRIM_PERCENT:
-        return [f"No trim needed: the best match is within {NO_TRIM_PERCENT}% of {target} MHz.", *_shallow(s)], []
+        return [f"No trim needed: the best match is within {NO_TRIM_PERCENT}% of {target} MHz.", *_shallow(s, antenna.kind)], []
     verb = "Lengthen" if s.trim_percent > 0 else "Shorten"
     amount, source = _how_much(s, length_m, length_name, "about", antenna)
     return [f"{verb} the antenna about {abs(s.trim_percent):.1f}% ({amount}) to move the best match to {target} MHz.",
-            source, *_shallow(s)], explain
+            source, *_shallow(s, antenna.kind)], explain
 
 
 def _fixed(s: Summary, target: str) -> list[str]:
@@ -362,26 +367,37 @@ def _where(antenna: Antenna, length_m: float | None, length_name: str, band: str
             "  multiples: sweep those bands to measure it."]
 
 
-def _shallow(s: Summary) -> list[str]:
+def _shallow(s: Summary, kind: str | None = None) -> list[str]:
     """A dip whose floor is above 2:1. Trimming moves a dip up or down the band but doesn't change how
     deep it goes: that's set by the antenna's resistance at resonance, which should be near 50 ohms."""
     if shown(s.best.swr) <= TWO_TO_ONE:
         return []
     return [f"The dip only gets down to SWR {_swr(s.best.swr)}: trimming moves it but won't make it deeper.",
             "  At its best match the antenna's resistance is still far from your coax's 50 ohms, so look at",
-            "  the parts between the coax and the wire.", *_checklist()]
+            "  the parts between the coax and the wire.", *_checklist(kind)]
 
 
-def _checklist() -> list[str]:
+def _checklist(kind: str | None = None) -> list[str]:
     """What to check when the match is poor, in order: each step is a test, and the coax comes first
-    because a bad coax or adapter makes every antenna look bad (2026-12-05)."""
+    because a bad coax or adapter makes every antenna look bad (2026-12-05). An end-fed usually has no
+    counterpoise wire: the outside of the coax shield is its counterpoise (2026-12-06)."""
     return ["Check, in order:",
             "1. The coax: put the NanoVNA's 50-ohm calibration load on the far end of the coax (with an adapter)",
             "  and sweep. If that isn't close to 1:1, the coax, an adapter or the calibration is the problem, not",
             "  the antenna. The app's Cable tab measures the coax's loss (a lossy coax flattens the dip).",
             "2. The balun or transformer (an end-fed's 49:1 too): check its connections, then test it in the",
             "  app's Balun tab.",
-            "3. The counterpoise or ground, for an end-fed or vertical: one that's missing or too short can raise SWR."]
+            *(_COAX_COUNTERPOISE if kind == "efhw" else
+              ["3. The counterpoise or ground, for an end-fed or vertical: one that's missing or too short can raise SWR."])]
+
+
+_COAX_COUNTERPOISE = [
+    "3. The coax as counterpoise: an end-fed with no counterpoise wire uses the outside of the coax's shield",
+    "  as one, so the coax is part of the antenna. Move the coax or change its route and sweep again: if SWR",
+    "  changes, that's why. A choke on the coax (coax wound through a ferrite) partway down from the",
+    "  transformer keeps the rest of the coax and the radio out of the antenna; not right at the",
+    "  transformer, since the end-fed needs some shield there. Or add a short counterpoise wire to the",
+    "  transformer's ground terminal, if it has one. Your transformer's manual may say where."]
 
 
 def _rating(swr: float, band: str) -> str:

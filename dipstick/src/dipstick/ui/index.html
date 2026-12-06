@@ -53,6 +53,7 @@
       <span id="main-band-field" hidden><label for="main-band">Main band</label> <select id="main-band"></select></span>
       <!-- The NanoVNA can't report its calibration's range, so the person says it; the Calibrate tab fills it in. -->
       <label for="calibrated-for">NanoVNA calibrated for</label> <select id="calibrated-for"></select>
+      <span id="cal-for-note" class="note" role="status"></span>
       <button id="sweep" type="submit" disabled>Sweep</button>  <!-- enabled once Python is reachable -->
       <button id="live" type="button" disabled>Live (repeat)</button>  <!-- sweeps again and again; becomes Stop -->
       <button id="stop-bands" type="button" hidden>Stop</button>  <!-- during a several-band run: stops after the band being swept -->
@@ -63,6 +64,15 @@
          The box is unticked after every check, so it's confirmed each time. -->
     <form id="cable-controls">
       <label class="confirm"><input id="no-antenna" type="checkbox" aria-describedby="cable-hint"> No antenna connected</label>
+      <!-- Typical values from makers' data sheets (checked 2026-12-06); makers differ by a few percent. -->
+      <label for="coax">Coax type</label> <select id="coax">
+        <option value="">Other (type it)</option>
+        <option value="0.69">RG-316 (0.69)</option>
+        <option value="0.66">RG-58, solid (0.66)</option>
+        <option value="0.82">RG-8X, foam (0.82)</option>
+        <option value="0.66">RG-213 (0.66)</option>
+        <option value="0.85">LMR-400 (0.85)</option>
+      </select>
       <label for="vf">Velocity factor</label> <input id="vf" inputmode="decimal" placeholder="e.g. 0.66" autocomplete="off">
       <label for="length">Length</label> <input id="length" placeholder="e.g. 15.2 or 50ft" autocomplete="off">
       <label for="max-length">Longest cable</label> <input id="max-length" value="50 m" autocomplete="off">

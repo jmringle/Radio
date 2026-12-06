@@ -417,3 +417,18 @@ def test_a_bandwidth_only_one_reading_wide_says_so_not_0_khz():
     tune, _ = report_parts(_flat_but_one(2.998), "40m")
     assert "0 kHz" not in tune
     assert "3:1 bandwidth (most built-in tuners): only right at 7.150 MHz" in tune
+
+
+# --- a long X = 0 list is summed up (2026-12-06, #5) --------------------------------------------------
+
+def test_x_at_zero_across_the_band_is_summed_up_not_listed():
+    _, detail = report_parts(_flat_but_one(2.998), "40m")  # purely resistive: X = 0 at all 101 points
+    assert "X = 0 at 101 points from 7.000 to 7.300 MHz (X stays near 0 there)" in detail
+    assert "7.003, 7.006" not in detail
+
+
+def test_up_to_five_crossings_are_still_listed():
+    readings = [reading(7_000_000 + i * 3000, complex(0.1, 0.05 if (i // 20) % 2 else -0.05)) for i in range(101)]
+    _, detail = report_parts(summarize(readings, target_hz=7_150_000), "40m")
+    line = next(l for l in detail.split("\n") if l.startswith("X = 0 at"))
+    assert line.count(",") == 4 and "points from" not in line  # 5 sign changes, each one named

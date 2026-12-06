@@ -64,11 +64,23 @@ function ready() {
   setInterval(checkConnection, CHECK_EVERY_MS);
 }
 
+let wasConnected = false;  // for noticing a disconnect: unplugged or switched off
+
+// Switched back on, a NanoVNA loads its saved calibration, which may not be the one set here.
+function forgetCalibration() {
+  if ($("calibrated-for").value === "") return;
+  $("calibrated-for").value = "";
+  $("cal-for-note").textContent = "Set back to Not set: the NanoVNA was disconnected, and when it's back on it " +
+    "uses its saved calibration. Choose what that is, or calibrate again.";
+}
+
 async function checkConnection() {
   try {
     const answer = await window.pywebview.api.nanovna();
     $("connection").textContent = answer.text;
     $("connection").className = answer.connected ? "connected" : "missing";
+    if (wasConnected && !answer.connected) forgetCalibration();
+    wasConnected = answer.connected === true;
   } catch (error) {
     $("connection").textContent = `Couldn't check for the NanoVNA: ${error}`;
     $("connection").className = "missing";
@@ -267,6 +279,10 @@ $("quiz-on").addEventListener("change", async () => {
 });
 
 // "toggle" also fires when the saved setting opens it at start; only a change from what Python has is saved.
+// A coax type fills in its typical velocity factor; typing another value means it's not that type's.
+$("coax").addEventListener("change", () => { if ($("coax").value) $("vf").value = $("coax").value; });
+$("vf").addEventListener("input", () => { if ($("vf").value !== $("coax").value) $("coax").value = ""; });
+$("calibrated-for").addEventListener("change", () => { $("cal-for-note").textContent = ""; });
 $("quiz-fold").addEventListener("toggle", async () => {
   if ($("quiz-fold").open === quizOpen) return;  // opened from the saved setting: nothing to save
   quizOpen = $("quiz-fold").open;
@@ -375,7 +391,7 @@ $("no-antenna").addEventListener("change", allowCableCheck);
 
 $("cable-controls").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const fields = ["no-antenna", "vf", "length", "max-length", "check-cable"];
+  const fields = ["no-antenna", "coax", "vf", "length", "max-length", "check-cable"];
   for (const id of fields) $(id).disabled = true;
   running(true);
   $("status").textContent = "Checking the cable…";
@@ -509,6 +525,7 @@ $("cal-controls").addEventListener("submit", async (event) => {
     if (answer.ok) {
       if (calStep === "open") $("calibrated-for").value = "";  // open reset the NanoVNA's calibration
       if (!answer.next) $("calibrated-for").value = band;
+      $("cal-for-note").textContent = "";
       calDone = answer.next ? "" : band;
       calDoneBoth = $("cal-both").checked;
       calStep = answer.next || "open";

@@ -221,3 +221,23 @@ def test_a_fixed_antenna_matched_across_the_band_isnt_made_for_other_frequencies
 def test_matched_across_the_band_keeps_the_estimate_in_detail():
     tune, detail = tune_detail(7_600_000, half_width=1_200_000, kind="dipole", length_m=66 * FT)
     assert "Where it should be resonant" not in tune and "Where it should be resonant" in detail
+
+
+# --- an end-fed's counterpoise is usually the coax (2026-12-06) ---------------------------------------
+
+def test_an_efhw_checklist_explains_the_coax_as_its_counterpoise():
+    tune, _ = tune_detail(7_150_000, half_width=20_000, r=150, kind="efhw", main_band="40m")  # shallow dip
+    assert "3. The coax as counterpoise:" in tune and "3. The counterpoise or ground" not in tune
+    assert "Move the coax" in tune and "choke" in tune
+    assert tune.index("2. The balun") < tune.index("3. The coax as counterpoise")
+
+
+def test_a_flat_efhw_sweep_gets_it_too():
+    tune, _ = tune_detail(7_150_000, half_width=5_000_000, r=250, kind="efhw", main_band="40m")
+    assert "No clear dip" in tune and "3. The coax as counterpoise:" in tune
+
+
+@pytest.mark.parametrize("kind", [None, "dipole", "vertical", "fixed"])
+def test_other_types_keep_the_counterpoise_or_ground_step(kind):
+    tune, _ = tune_detail(7_150_000, half_width=20_000, r=150, kind=kind, main_band=None)
+    assert "3. The counterpoise or ground" in tune and "coax as counterpoise" not in tune
