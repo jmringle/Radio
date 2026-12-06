@@ -355,15 +355,15 @@ def test_tuner_need_compares_swr_as_shown(swr, need):
 # came from the edge alone; a slope that gentle doesn't say where the dip is, or that there is one.
 
 def test_a_gentle_slope_to_an_edge_gives_no_trim_amount():
-    tune, _ = parts(7_600_000, half_width=1_200_000)  # 1.42 at 7.000, 1.19 at 7.300: 1.19x
-    assert "SWR slopes gently from 1.42 to 1.19 with no dip in the band" in tune
+    tune, _ = parts(7_600_000, half_width=700_000, r=96)  # 2.17 at 7.000, 1.98 at 7.300: like the EFHW on 10 m
+    assert "SWR slopes gently from 2.17 to 1.98 with no dip in the band" in tune
     assert "Lengthen" not in tune and "Shorten" not in tune and " in /" not in tune
     assert "trim only for its lowest band" in tune
 
 
 def test_a_gentle_slope_says_which_way_the_best_match_lies():
-    assert "The best match is probably above the band" in parts(7_600_000, half_width=1_200_000)[0]
-    assert "The best match is probably below the band" in parts(6_700_000, half_width=1_200_000)[0]
+    assert "The best match is probably above the band" in parts(7_600_000, half_width=700_000, r=96)[0]
+    assert "The best match is probably below the band" in parts(6_700_000, half_width=700_000, r=96)[0]
 
 
 def test_a_steeper_slope_to_an_edge_still_gets_the_at_least_trim():
@@ -378,3 +378,23 @@ def test_gentle_needs_the_best_at_an_edge():
 def test_a_high_gentle_slope_is_still_called_flat():
     tune, _ = parts(6_000_000, half_width=5_000_000, r=250)
     assert "No clear dip" in tune and "slopes gently" not in tune
+
+
+
+# --- matched across the whole band (2026-12-06): the 50-ohm load on the coax read 1.01-1.02 and was
+# told "slopes gently... probably below the band... multiband antenna". Within 2:1 everywhere and
+# barely changing, there's nothing to trim, whichever edge is a hair lower.
+
+def test_matched_across_the_whole_band_needs_no_trim():
+    tune, _ = parts(7_600_000, half_width=1_200_000)  # 1.42 at 7.000, 1.19 at 7.300
+    assert "No trim needed: SWR stays between 1.19 and 1.42 across the band." in tune
+    assert "slopes gently" not in tune and "Lengthen" not in tune and "multiband" not in tune
+
+
+def test_a_load_on_the_coax_reads_as_matched():
+    tune, _ = parts(6_000_000, half_width=50_000_000)  # about 1.0 everywhere, a hair lower at the low edge
+    assert "No trim needed: SWR stays between 1.0" in tune and "probably" not in tune
+
+
+def test_a_band_just_over_two_to_one_at_one_edge_is_still_a_gentle_slope():
+    assert "slopes gently from 2.17 to 1.98" in parts(7_600_000, half_width=700_000, r=96)[0]

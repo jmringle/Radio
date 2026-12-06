@@ -35,7 +35,7 @@ def report_parts(s: Summary, band: str, calibrated: bool = False, length_m: floa
 
     trim, trim_why = _trim(s, length_m, length_name, antenna, band)
     where = _where(antenna, length_m, length_name, band)
-    not_here = s.flat or s.gentle or s.best_at_edge is not None  # no usable dip in this band
+    not_here = s.flat or s.gentle or (s.best_at_edge is not None and not s.level)  # no usable dip in this band
     if not_here:
         trim += where
     at = s.at_target
@@ -263,6 +263,9 @@ def _trim(s: Summary, length_m: float | None = None, length_name: str = "--anten
                 "  this band (made for another band, or a multiband antenna that needs a tuner here), or something",
                 "  is missing or wrong: a counterpoise or ground an antenna needs, a bad connector, or a lossy cable.",
                 *harmonic, *_checklist()], []
+    if s.level:
+        return [f"No trim needed: SWR stays between {_swr(s.best.swr)} and {_swr(s.worst.swr)} across the band.",
+                *harmonic], []
     if antenna.kind == "fixed":
         return _fixed(s, target), []
     explain = ["  This assumes an antenna you can trim (a wire dipole or end-fed, or an adjustable whip): its",

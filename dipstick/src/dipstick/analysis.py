@@ -49,6 +49,9 @@ class Summary:
     # Best at an edge, but the highest SWR is under FLAT_RATIO times the lowest (and it isn't flat): a
     # gentle slope with no dip in the band, so how far away the best match is can't be told.
     gentle: bool
+    # Best at an edge, little change, and within 2:1 everywhere: matched across the band, nothing to trim
+    # (a 50-ohm load on the coax read 1.01-1.02 and was called a gentle slope, 2026-12-06).
+    level: bool
 
 
 def summarize(readings: list[Reading], target_hz: int) -> Summary:
@@ -69,10 +72,11 @@ def summarize(readings: list[Reading], target_hz: int) -> Summary:
     worst = max(readings, key=lambda r: r.swr)
     little_change = worst.swr < best.swr * FLAT_RATIO
     flat = not nothing and shown(best.swr) > TWO_TO_ONE and little_change
-    gentle = not nothing and not flat and edge is not None and little_change
+    level = not nothing and edge is not None and little_change and shown(worst.swr) <= TWO_TO_ONE
+    gentle = not nothing and not flat and not level and edge is not None and little_change
     return Summary(low, middle, high, best, edge, two_to_one, reaches_low, reaches_high,
                    _zero_reactance(readings), target_hz, trim, nothing, worst, flat, len(readings),
-                   min(readings, key=lambda r: abs(r.hz - target_hz)), three, three_low, three_high, gentle)
+                   min(readings, key=lambda r: abs(r.hz - target_hz)), three, three_low, three_high, gentle, level)
 
 
 def spans(readings: list[Reading], limit: float) -> list[tuple[float, float]]:

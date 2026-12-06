@@ -52,7 +52,7 @@ def test_efhw_on_a_harmonic_never_gets_a_trim_amount():
 
 
 def test_efhw_on_a_harmonic_with_a_gentle_slope_says_the_harmonic_words():
-    tune, _ = tune_detail(32_000_000, half_width=8_000_000, kind="efhw", main_band="40m", **TEN)
+    tune, _ = tune_detail(31_000_000, half_width=3_000_000, r=96, kind="efhw", main_band="40m", **TEN)
     assert "trim it only on 40m" in tune and "slopes gently" in tune
 
 
@@ -85,7 +85,7 @@ def test_fixed_on_target_needs_nothing():
 
 
 def test_gentle_beats_trim_amounts_for_a_dipole():
-    tune, _ = tune_detail(7_600_000, half_width=1_200_000, kind="dipole")
+    tune, _ = tune_detail(7_600_000, half_width=700_000, r=96, kind="dipole")
     assert "slopes gently" in tune and "Lengthen" not in tune
 
 
@@ -125,7 +125,7 @@ def test_no_estimate_without_what_it_needs():
 
 
 def test_not_resonant_here_puts_the_estimate_in_tune():
-    tune, detail = tune_detail(32_000_000, half_width=8_000_000, kind="efhw", main_band="40m", **TEN)  # gentle
+    tune, detail = tune_detail(31_000_000, half_width=3_000_000, r=96, kind="efhw", main_band="40m", **TEN)  # gentle
     assert "Where it should be resonant (rule of thumb): 7.150 MHz (40m), 14.300 MHz (20m), 21.450 MHz (15m), " \
            "28.600 MHz (10m)" in tune
     assert "Where it should be resonant" not in detail
@@ -191,9 +191,9 @@ def test_an_efhw_on_its_main_band_with_no_length_gets_no_circular_estimate():
 
 
 def test_the_estimate_says_where_it_came_from():
-    tune, _ = tune_detail(32_000_000, half_width=8_000_000, kind="efhw", main_band="40m", **TEN)
+    tune, _ = tune_detail(31_000_000, half_width=3_000_000, r=96, kind="efhw", main_band="40m", **TEN)
     assert "  Assuming it's resonant in the middle of 40m, the band it was cut for." in tune
-    tune, _ = tune_detail(32_000_000, half_width=8_000_000, kind="efhw", main_band="40m", length_m=66 * FT, **TEN)
+    tune, _ = tune_detail(31_000_000, half_width=3_000_000, r=96, kind="efhw", main_band="40m", length_m=66 * FT, **TEN)
     assert "  From its type and the length you gave." in tune
 
 
@@ -210,3 +210,14 @@ def test_a_high_swr_below_the_main_band_is_just_not_expected():
     tune, _ = tune_detail(1_900_000, half_width=400_000, start=1_800_000, stop=2_000_000, band="160m",
                           kind="efhw", main_band="40m", r=400)  # SWR 8
     assert "isn't expected to match" in tune and "can't match here" not in tune
+
+
+
+def test_a_fixed_antenna_matched_across_the_band_isnt_made_for_other_frequencies():
+    tune, _ = tune_detail(7_600_000, half_width=1_200_000, kind="fixed")
+    assert "No trim needed: SWR stays between" in tune and "other frequencies" not in tune
+
+
+def test_matched_across_the_band_keeps_the_estimate_in_detail():
+    tune, detail = tune_detail(7_600_000, half_width=1_200_000, kind="dipole", length_m=66 * FT)
+    assert "Where it should be resonant" not in tune and "Where it should be resonant" in detail
