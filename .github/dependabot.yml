@@ -21,7 +21,7 @@ updates:
     schedule:
       interval: weekly
   - package-ecosystem: pip
-    directory: "/dipstick"
+    directory: "/matchet"
     schedule:
       interval: weekly
   - package-ecosystem: github-actions

@@ -1,12 +1,12 @@
-name: Windows download check (dipstick, ft8-forecast)
+name: Windows download check (matchet, ft8-forecast)
 # Installs a released Windows build the way a person does: download, install, run. Browsers mark
 # downloads as "from the internet" (a Zone.Identifier stream, the Mark of the Web). Explorer copied
 # that mark onto every file it extracted from a zip, and .NET then refused to load pythonnet's
 # Python.Runtime.dll ("Failed to resolve Python.Runtime.Loader.Initialize"), so both apps now ship
-# an installer (dipstick 2026-11-16, ft8-forecast 2026-11-18). Here the setup file is marked,
+# an installer (matchet 2026-11-16, ft8-forecast 2026-11-18). Here the setup file is marked,
 # installed silently, and must leave no marked file behind, start with no Unblock, and uninstall.
 # CI's own builds are never downloaded, so the build workflow can't see this. Run it from the
-# Actions tab ("Run workflow") for a published release; dipstick-release.yml and ft8-forecast-app.yml
+# Actions tab ("Run workflow") for a published release; matchet-release.yml and ft8-forecast-app.yml
 # run it on the build they just made.
 on:
   workflow_dispatch:
@@ -46,10 +46,10 @@ jobs:
       - name: Download the Windows build and check its checksum
         shell: bash
         run: |
-          [[ "$TAG" =~ ^(dipstick|ft8-forecast)-v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]] || { echo "::error::bad tag $TAG"; exit 1; }
+          [[ "$TAG" =~ ^(matchet|ft8-forecast)-v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]] || { echo "::error::bad tag $TAG"; exit 1; }
           # Each app's download and program names, from its own app workflow.
           case "${BASH_REMATCH[1]}" in
-            dipstick) setup=dipstick-Windows-Setup.exe; dir='installed\Dipstick'; exe=Dipstick.exe ;;
+            matchet) setup=matchet-Windows-Setup.exe; dir='installed\Matchet'; exe=Matchet.exe ;;
             ft8-forecast) setup=Skipcast-Windows-Setup.exe; dir='installed\Skipcast'; exe='Skipcast.exe' ;;
           esac
           { echo "SETUP=$setup"; echo "DIR=$dir"; echo "EXE=$dir\\$exe"; } >> "$GITHUB_ENV"
