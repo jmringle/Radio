@@ -57,7 +57,7 @@ jobs:
         run: |
           # An installer, not a zip: Explorer copies a download's internet mark onto every file it
           # extracts from a zip, and .NET then refuses the window's library (the old Unblock step).
-          # Files an installer writes don't get the mark (same fix as dipstick, 2026-11-16). Inno Setup
+          # Files an installer writes don't get the mark (same fix as matchet, 2026-11-16). Inno Setup
           # comes with GitHub's Windows images; no download here.
           $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { throw "Inno Setup 6 isn't on this runner image any more ($iscc); install a pinned version" }

@@ -1,0 +1,123 @@
+name: matchet app
+on:
+  push:
+    paths:
+      - "matchet/src/**"
+      - "matchet/packaging/**"
+      - "matchet/requirements-*.txt"
+      - ".github/workflows/matchet-app.yml"
+  workflow_dispatch:  # the Actions tab's "Run workflow" button
+  workflow_call:  # matchet-release.yml builds through this, so a release gets the same checks
+permissions:
+  contents: read
+jobs:
+  build:
+    # PyInstaller only builds for the system it runs on, so each OS gets its own runner.
+    strategy:
+      fail-fast: false  # one OS failing still shows the others' results
+      matrix:
+        # ubuntu-24.04 named, not -latest: the GTK packages below are named for it.
+        os: [macos-latest, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: matchet
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          # 3.12, the version the Mac build was first checked with; PyGObject 3.50.0 (Linux) predates 3.15.
+          python-version: "3.12"
+      - name: GTK and WebKit for the Linux window (and a virtual screen for the self-test)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y pkg-config libcairo2-dev libgirepository1.0-dev gir1.2-webkit2-4.1 xvfb
+      - run: pip install -r requirements-app.txt
+      # Audit what this OS's build ships, before building it (QA 2026-11-16): matchet-tests.yml audits
+      # only the dev tools, and the app's Windows- and Linux-only packages install only here. A known
+      # vulnerability fails the build, so a release (which builds through this file) can't ship it.
+      # --skip-editable: our own package isn't on PyPI (see matchet-tests.yml).
+      - run: pip-audit --skip-editable
+      - run: pyinstaller --noconfirm packaging/matchet.spec
+
+      # The self-test opens the built app's window, checks the page reached Python, and exits 0. It
+      # gets no NanoVNA connection, so nothing is swept.
+      - name: Self-test the built app (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 2
+        run: dist/Matchet.app/Contents/MacOS/Matchet --self-test
+      - name: Self-test the built app (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 2
+        run: xvfb-run -a dist/Matchet/Matchet --self-test
+      - name: Self-test the built app (Windows)
+        if: runner.os == 'Windows'
+        # A windowed app reports its exit code only if waited on. The time limit is because a
+        # crash can open an error dialog that nobody on a runner can dismiss.
+        run: |
+          $app = Start-Process -FilePath "dist\Matchet\Matchet.exe" -ArgumentList "--self-test" -PassThru
+          $handle = $app.Handle  # without this, ExitCode stays empty
+          if (-not $app.WaitForExit(60000)) { $app.Kill(); throw "self-test still running after 60 s, probably an error dialog" }
+          if ($app.ExitCode -ne 0) { throw "self-test failed: exit $($app.ExitCode)" }
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          # The app beside a link to /Applications, so the README's "drag Matchet to Applications"
+          # works in the window that opens (QA 2026-11-16). ditto copies the bundle exactly.
+          mkdir dist/dmg
+          ditto dist/Matchet.app dist/dmg/Matchet.app
+          ln -s /Applications dist/dmg/Applications
+          # macOS 27 deprecates hdiutil's create and attach (it warns and names `diskutil image`;
+          # seen 2026-11-16, while the runner was on macOS 26). Use `diskutil image` where the runner
+          # has it, hdiutil where it doesn't; the log says which. Both paths were tried on macOS 27.
+          if diskutil image create from --help >/dev/null 2>&1; then
+            echo "Making the dmg with diskutil image"
+            diskutil image create from --format UDZO --volumeName Matchet dist/dmg dist/matchet-macOS.dmg
+            attach() { diskutil image attach --readOnly --nobrowse --mountPoint "$1" "$2"; }
+          else
+            echo "Making the dmg with hdiutil (this runner has no diskutil image)"
+            hdiutil create -volname "Matchet" -srcfolder dist/dmg -format UDZO dist/matchet-macOS.dmg
+            attach() { hdiutil attach -nobrowse -readonly -mountpoint "$1" "$2"; }
+          fi
+          # Check what a person gets: mount the finished dmg and look (any failure stops the build).
+          mount="$RUNNER_TEMP/dmg-check"
+          mkdir "$mount"
+          attach "$mount" dist/matchet-macOS.dmg
+          test -d "$mount/Matchet.app"
+          test "$(readlink "$mount/Applications")" = /Applications
+          diskutil eject "$mount"
+          cd dist && shasum -a 256 matchet-macOS.dmg > matchet-macOS.dmg.sha256
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          tar -czf dist/matchet-Linux.tar.gz -C dist Matchet
+          cd dist && sha256sum matchet-Linux.tar.gz > matchet-Linux.tar.gz.sha256
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          # An installer, not a zip: Explorer copies a download's internet mark onto every file it
+          # extracts from a zip, and .NET then refuses the window's library (the old Unblock step).
+          # Files an installer writes don't get the mark; windows-download-check.yml confirms it on
+          # every release. Inno Setup comes with GitHub's Windows images (6.7.1 on windows-2025 and
+          # windows-2025-vs2026, runner-images readmes checked 2026-11-16); no download here.
+          $iscc = Join-Path ${env:ProgramFiles(x86)} "Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "Inno Setup 6 isn't on this runner image any more ($iscc); install a pinned version" }
+          $version = (Select-String -Path pyproject.toml -Pattern '^version = "(.+)"$').Matches[0].Groups[1].Value
+          & $iscc /Qp "/DAppVersion=$version" packaging\matchet.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed: exit $LASTEXITCODE" }
+          # The standard "hash  name" line (lowercase, LF, no BOM), so `shasum -c` and `sha256sum -c` read it.
+          $hash = (Get-FileHash dist\matchet-Windows-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          [IO.File]::WriteAllText("$PWD\dist\matchet-Windows-Setup.exe.sha256", "$hash  matchet-Windows-Setup.exe`n")
+      - name: Check the checksum file reads with the standard tools
+        shell: bash  # Git Bash on Windows
+        run: |
+          cd dist
+          if command -v sha256sum >/dev/null; then sha256sum -c matchet-*.sha256; else shasum -a 256 -c matchet-*.sha256; fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: matchet-${{ runner.os }}
+          path: |
+            matchet/dist/matchet-*
+          if-no-files-found: error
+          retention-days: 14

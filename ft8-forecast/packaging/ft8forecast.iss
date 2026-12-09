@@ -5,7 +5,7 @@
 ; Why an installer and not a zip: Windows marks a downloaded zip as "from the internet", Explorer copies
 ; that mark onto every file it extracts, and .NET then refuses to load the window's Python.Runtime.dll
 ; ("Failed to resolve Python.Runtime.Loader.Initialize"). Files an installer writes don't get the mark.
-; Only the setup file itself is marked, which at most makes SmartScreen ask once. Same fix as dipstick.iss.
+; Only the setup file itself is marked, which at most makes SmartScreen ask once. Same fix as matchet.iss.
 ; Paths below are relative to this file (packaging\).
 ;
 ; The app keeps its database, settings and error log in %APPDATA%\FT8 Forecast, not in the install
