@@ -38,6 +38,14 @@ UninstallDisplayIcon={app}\Matchet.exe
 SetupIconFile=Matchet.ico
 UninstallDisplayName=Matchet
 
+[InstallDelete]
+; The app was called Dipstick until 2026-12-09. The same AppId makes this setup an update that
+; installs into the old folder, and an update doesn't remove files the new version no longer lists,
+; so take away the old exe and its shortcuts, which would still start the old app.
+Type: files; Name: "{app}\Dipstick.exe"
+Type: files; Name: "{autoprograms}\Dipstick.lnk"
+Type: files; Name: "{autodesktop}\Dipstick.lnk"
+
 [Files]
 ; The whole PyInstaller folder: Matchet.exe and the _internal folder beside it.
 Source: "..\dist\Matchet\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
